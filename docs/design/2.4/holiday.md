@@ -232,3 +232,37 @@ Snow down the sides on a Googlebook with the taskbar shown and hidden; Thomas's 
 top edge; nothing drawn while a full-screen app, a panel, the keyboard or the lock screen is up; touches pass through
 the snow to an app at the screen's edge; Play Protect quiet after a night with snow on; the frame cost (gfxinfo, battery)
 with Heavy snow and Thomas.
+
+## As built (2.4.0)
+
+Where the build differs from the plan above, or says more than it:
+
+- **The drift's melt.** Once the snow stops, a full drift melts over twenty minutes (`SnowField.MELT_S`) with Settle on;
+  with Settle off it goes in about twenty seconds (0.9 px a second at 1.5 px per dp), not at 0.9 px a second always.
+- **Confetti** is at most 450 bits in flight (`ConfettiRules.MOST`), with the rain after the burst inside that count.
+- **The holiday icon** has snow on the bar's compartment only, not on every compartment; the bauble and flakes as
+  planned.
+- **31 December in the bar.** The hours are rounded up until 23:00, so the last of them says `2 h`; from 23:00 it says
+  the minutes, rounded up (`60 min` in that first minute, then 59 down to 1), so `1 h` never shows and neither does 0.
+  The words change on the first tick of each minute; in the last two minutes of the year and the first minute of the
+  new one the item is asked every second, so `Happy 2027` comes in the same second as the confetti
+  (`HolidayRules.refreshMs`).
+- **Thomas enters from the left** edge, always; he leaves by the nearer side.
+- **Each window only while something is drawn in it.** The ground's band comes when the first flake falls that far, a
+  drift stands or Thomas or a puff is in it; a side when a flake or Thomas is in it (`HolidayLayerRules.snow` and `up`,
+  by the painter's reach of each flake). Frames run while snow falls even before a flake has reached a window.
+- **A full-screen app.** A look with the taskbar listed remembers the home screen's window, the app window lying under
+  the bar then (`HolidayGeometry.home`); a later look with the taskbar listed and no such window forgets it. An app is
+  full screen when no taskbar is listed and some listed app window other than the remembered home screen lies under the
+  bar (`HolidayGeometry.fullScreenApp`). So the bare desktop with the taskbar hidden shows the effects, a full-screen
+  app with a popup of its own on top hides them, and a floating app over the home screen with the taskbar shows them.
+- **Confetti and the access.** Confetti stays on by default and bursts at midnight whenever the access is given. Only
+  from 26 December 00:00 to 1 January 23:59 does it count as asking for Display over other apps (the menu's access
+  line, the item's ask); snow down the sides, Thomas and the lights ask on any date (`HolidayRules.wantsOverlay`).
+  Setup has the access's row only while Holiday cheer is offered (the season) or in the layout.
+- **The tick and the frames.** The layer's tick runs once a second only while the effects show, or within two minutes
+  of New Year's midnight with the confetti on; else once a minute (`HolidayLayerRules.tickMs`). Each frame is asked for
+  half a refresh early of when its rate says it is due, so 30, 8 and 2 frames a second hold on a display of 60, 90 or
+  120 Hz (`nextDue`, `askIn`); a frame makes no object.
+- **Android's notification.** While any effect's window is up, Android shows its own silent notification, "BentoBar is
+  displaying over other apps" (importance MIN). It is the system's, not BentoBar's, and goes with the last window.

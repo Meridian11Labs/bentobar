@@ -80,5 +80,7 @@
     <string name="holiday_lights_warm">Warm white</string>
     <string name="holiday_lights_mint">BentoBar mint</string>
     <!-- %1$s: the season's last day as the device writes it ("January 6"). -->
+    <!-- About › Privacy, item by item. -->
+    <string name="holiday_privacy">Holiday cheer draws snow down the sides, Thomas the elf, string lights and confetti over the edges of other apps, with Android\'s Display over other apps access, which it asks for when you switch one of them on (the confetti from 26 December). They take no click or touch and read nothing on the screen. While one of them is up, Android shows its own silent notification, BentoBar is displaying over other apps. Which of them you switch on stays on this device: not in your layout, a copied layout or a backup. Nothing is sent.</string>
     <string name="holiday_options_note">These belong to this device: a layout copied to another one turns nothing on. Effects pause while an app is full screen or a panel is open, in Presenting mode and with No animations; removing the item ends them, and the season ends on %1$s.</string>
 </resources>

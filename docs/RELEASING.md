@@ -245,7 +245,11 @@ learned the hard way" says why. Run it again on every new draft.
   is up. Touches pass through the snow to an app at the screen's edge, and through its corners where the lights meet
   the sides. Play Protect quiet after a night with snow on. The frame cost (`dumpsys gfxinfo`, battery) with Heavy snow
   and Thomas. Taking the access back while snow falls leaves no window and no crash (one log line). The windows are
-  absent from `./bento debug windows`, and `./bento debug holiday-layer` names what is up.
+  absent from `./bento debug windows`, and `./bento debug holiday-layer` names what is up. Android's own silent
+  notification "BentoBar is displaying over other apps" is there while an effect's window is up and gone with the last
+  one (with Thomas home, the lights off and the drift melted). The bare desktop with the taskbar hidden shows the
+  effects; a full-screen app with a popup of its own on top hides them. On a display of 90 or 120 Hz `holiday-layer`
+  names the refresh and the snow still moves at 30 frames a second (`dumpsys gfxinfo`).
   `holiday stage barsnow|sides|drift|elf|nap|lights|midnight|noaccess`, `holiday off`.
 
 ## What the tag does
