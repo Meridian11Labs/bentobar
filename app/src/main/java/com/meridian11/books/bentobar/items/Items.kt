@@ -53,6 +53,7 @@ object Items {
         SpacerItem,
         PrompterItem,
         MirrorItem,
+        HolidayItem,
         // Online
         WeatherItem,
         AirItem,

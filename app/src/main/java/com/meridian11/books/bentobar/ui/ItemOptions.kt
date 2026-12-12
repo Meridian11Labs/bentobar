@@ -197,7 +197,7 @@ internal fun ItemOptions(item: ItemConfig, cfg: BarConfig, state: ItemState?, ed
         // The foot is pinned and has its edge: the options scroll under a line, so a row is never cut off by nothing.
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.line).testTag("options-edge"))
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = Space.s, top = Space.m, bottom = Space.l), verticalAlignment = Alignment.CenterVertically) {
-            if (type != null) {
+            if (type != null && cfg.offers(type)) {
                 BentoButton(stringResource(R.string.detail_duplicate), { edit.duplicate(item.id) })
                 Spacer(Modifier.width(Space.s))
             }
@@ -238,8 +238,8 @@ private fun Needs(item: ItemConfig, type: ItemType) {
             BentoButton(stringResource(R.string.media_access_allow), { MediaAccess.openSettings(context) }, kind = ButtonKind.WARN)
         }
     }
-    // The newer items' accesses: one line each that Android has not given, with the button that leads to it.
-    for (access in type.needs.distinct()) if (access !in setup.access) {
+    // The newer items' accesses: one line each that Android has not given and the item wants now, with the button that leads to it.
+    for (access in type.needs.distinct()) if (access !in setup.access && type.wantsNow(item, access)) {
         val sideGuarded = access == Access.NOTICES && setup.sideloaded
         val text = stringResource(Accesses.explain(access)) + if (sideGuarded) "\n" + stringResource(R.string.media_access_restricted) else ""
         NoticeLine(text, Modifier.padding(bottom = Space.s).testTag("needs-${access.name.lowercase()}"), stacked = true) {

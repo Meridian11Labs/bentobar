@@ -341,6 +341,7 @@ internal class BarEdit(private val res: Resources, side: MutableState<PanelSide>
     fun add(type: ItemType) {
         said = null
         val before = Store.config.value
+        if (!before.offers(type)) return
         val id = Store.addFresh(type, target())
         if (Undo.note(before, added = id)) moved(id, focus = false)
     }
@@ -441,7 +442,8 @@ internal class BarEdit(private val res: Resources, side: MutableState<PanelSide>
     fun duplicate(id: String) {
         val before = Store.config.value
         val item = item(id) ?: return
-        if (Items.of(item.type) == null || before.partOf(item) == null) return
+        val type = Items.of(item.type)
+        if (type == null || before.partOf(item) == null || !before.offers(type)) return
         val focus = focusedRow == id
         val copy = Store.duplicate(item)
         if (!Undo.note(before)) return
