@@ -133,6 +133,38 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     `items/KeyLights.kt` holds the keyboard's light through `LightsManager` (no permission; Android doesn't tell the
     level, so the slider is dimmed until the first slide). `tools/zones.py PATH/zone.tab [VERSION]` writes
     `SunZones.kt`, the city Sunset works from in each time zone.
+  - The holiday edition (2.4, docs/design/2.4/holiday.md): Holiday cheer is `items/HolidayItem.kt` (type "holiday": a
+    snowflake and the days to Christmas, then to the new year; 1 December to 6 January, `HolidayRules.inSeason`), its
+    words `HolidayText`, its menu `HolidayMenu` (the effects' switches), its pure rules `HolidayRules` (the season, the
+    bar's text, `LayerFacts` and `layerShows`: when the effects may show) and `HolidayRun` (what runs, in memory: when
+    the snow stops and Thomas's visit ends, the drift's sweep, a debug build's staged look). The choices are
+    `data/HolidayChoices.kt`: the device's, not an item's options, in `holiday.json` beside `meetings.json` in the
+    no-backup directory, so a pasted layout or a backup turns no effect on; every effect needs a Holiday item in the
+    layout and the season. Snow in the bar is the item's own strip's (`Strip(snow)`, a `BarSnow` at most 20 frames a
+    second behind the items, in the strip's text color). The rest draws over other apps and is the one use of
+    `Access.OVERLAY`, "Display over other apps" (`SYSTEM_ALERT_WINDOW`, `Accesses`): `bar/HolidayLayer.kt` owns the
+    windows (app overlays through a window context, not the service's token; exact sizes, no touch, no focus, opacity
+    0.8, none overlapping another, each up only while something is drawn in it, by the painter's reach of each flake
+    (`HolidayLayerRules.snow` and `up`): "BentoBar snow left", "… right", "… ground", "BentoBar lights", "BentoBar
+    confetti"; while one is up Android shows its own silent "displaying over other apps" notification), one Choreographer
+    callback only while something moves (30, 8 or 2 frames a second on any refresh rate: `nextDue`, `askIn`; a frame
+    fills in one `Scene` and makes nothing), and a tick for the times (once a second only while the effects show or
+    around New Year's midnight, `tickMs`). It follows the layout itself: the item gone, everything ends. Once per
+    `BarController.check`, and only with a Holiday item, the controller tells it what it found already (`holidayLook`: a
+    full-screen app that kept the bar, told from the home screen it remembered while the taskbar was listed,
+    `HolidayGeometry.home`; the keyboard's inset, a system panel over the snow's windows, an app against the bar); only
+    that look has it read the window metrics and ask for the access again. The ground is the `navigationBars` inset,
+    never the window list; the layer reads nothing of the accessibility API. The item's words change on a whole minute,
+    and it is computed every second around New Year's midnight, so the year turns with the confetti
+    (`HolidayRules.refreshMs`). Confetti counts as asking for the access only from 26 December (`wantsOverlay`), and
+    Setup's rows are those of the types offered now or in the layout (`accessRows`).
+    Placing is `bar/HolidayGeometry.kt` and what is up and how fast `HolidayLayerRules`, pure; the effects are pure too:
+    `bar/SnowRules.kt` (the sides, the drift, the bar's flakes), `ElfRules.kt` (Thomas the elf and his round),
+    `ConfettiRules.kt` (midnight on New Year's Eve, once, and only if the layer shows then), `LightsRules.kt` (the
+    strand); `HolidayPaint.kt` draws them all on Android's Canvas. Presenting and "No animations" stop every effect.
+    Its text is in `strings_holiday.xml` (`holiday_`, `item_holiday_`, `access_overlay_`), and `tools/logo.py`'s
+    `HOLIDAY` switch gives the launcher's foreground its snow and bauble (the January update sets it back to False and
+    runs the script again).
   - `net/`: the only code that opens a connection (pure Kotlin). `Host` is an enum of the hosts BentoBar may ask; a `Request` names one of them, a path and a query, so no call takes an
     address. `Http.get` refuses unless the service is switched on, the layout has an item that uses it
     and something that shows items is on screen, and never runs on the main thread. A `Request` holds no key:
@@ -463,7 +495,10 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
   `event stage demo|solo|room|shared|unanswered|free|workshop|link|allday|gone|words` and `event off` (also as
   `calendar …`: one calendar; a made-up set through the real rules and choices, `demo` for pictures), `event check` (the
   real calendar's today and tomorrow in counts: no title, address or calendar name), bare `event` (what is loaded, by verdict);
-  `focus stage ready|running|endless|noaccess`; `sun stage evening|night|polar|nozone`; `progress stage
+  `focus stage ready|running|endless|noaccess`; `holiday stage barsnow|sides|drift|elf|nap|lights|midnight|noaccess`
+  and `holiday off` (switches the effect on and shows it now: `drift` a whole drift, `nap` Thomas asleep, `midnight` a
+  confetti burst; `off` puts the choices back), bare `holiday` (the choices and what runs), and `holiday-layer` (the
+  layer's windows, frame rate and objects, in numbers); `sun stage evening|night|polar|nozone`; `progress stage
   morning|evening|yearend`; `breaks stage early|due`; `network stage wifi|ethernet|vpn|ipv6|offline` and `network off`
   (the Addresses section's rows; stage one before capturing the menu, so that no real address is in a picture). Each
   type's bare name prints what it knows (`media`, `devices`, `heat`, `flight`, `network`: which rows, never an address).

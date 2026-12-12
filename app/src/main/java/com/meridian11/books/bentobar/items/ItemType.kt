@@ -122,9 +122,10 @@ interface MenuHost {
 
 /**
  * The accesses the newer types cannot work without, each given in Android's own settings (the camera in its own dialog
- * first). [Accesses] says each in words, asks Android whether it is given and opens where it is.
+ * first). [Accesses] says each in words, asks Android whether it is given and opens where it is. [OVERLAY] is "Display
+ * over other apps", for Holiday cheer's effects.
  */
-enum class Access { CAMERA, NOTICES, DO_NOT_DISTURB, WRITE_SETTINGS }
+enum class Access { CAMERA, NOTICES, DO_NOT_DISTURB, WRITE_SETTINGS, OVERLAY }
 
 /** Moments at which a type gives back what outlives the bar being on screen (a mute, a Do Not Disturb rule, a light). */
 enum class Settle {
@@ -219,6 +220,19 @@ abstract class ItemType(
      * [notificationAccess]; only the newer ones use this.
      */
     open val needs: List<Access> = emptyList()
+
+    /**
+     * Whether [item]'s options show the line for [access] (one of [needs]) while Android has not given it: always, unless
+     * the type wants it only for some of its choices (Holiday cheer: an effect that draws over other apps is on). Composable,
+     * so that a type observes what it reads and the line follows a change of those choices.
+     */
+    @Composable open fun wantsNow(item: ItemConfig, access: Access): Boolean = true
+
+    /** One item of it per bar (Holiday cheer): while the layout has one, the library doesn't offer another, nor does Duplicate. */
+    open val single: Boolean = false
+
+    /** Whether the library offers it at [now] (wall-clock time): always, unless the type is for a season. */
+    open fun offered(now: Long): Boolean = true
 
     /**
      * Speaks up now and then (Now playing, Device batteries, Heat): the library's + puts it under the

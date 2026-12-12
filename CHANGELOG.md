@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.4.0 (2026-12-12)
+
+- **Holiday cheer** (`items/HolidayItem.kt`, type `holiday`, Tools, one per bar, offered 1 December to 6 January):
+  the season's words in the bar (`HolidayRules.day`/`barText`: days to Christmas, Christmas Eve, Merry Christmas, the
+  days, hours and minutes to the new year, Happy and the year), and a menu of cheers, each one switch
+  (`HolidayMenu.kt`). Which cheers are on is the install's own, in `holiday.json` in the no-backup directory
+  (`data/HolidayChoices.kt`), so no copied layout or backup turns one on; removing the item turns them off
+  (`Settle.LEFT_LAYOUT`). What runs (the deadlines, the drift, Thomas) is in memory only (`HolidayRun`).
+- **Snow in the bar**: flakes in the item's own strip, drawn behind the items in the strip's text colour (`BarSnow`).
+- **Over the screen's edges**, with the new optional `SYSTEM_ALERT_WINDOW` (`Access.OVERLAY`, Setup's "Display over
+  other apps"): snow down the sides settling in a drift on the taskbar's top edge (`SnowField`), Thomas the elf
+  (`Elf`), string lights under the bar (`LightsStrand`) and confetti at midnight on New Year's Eve (`Confetti`,
+  `ConfettiRules`), pure and unit-tested in `bar/*Rules.kt`, drawn by `HolidayPaint`. `bar/HolidayLayer.kt` holds
+  their `TYPE_APPLICATION_OVERLAY` windows (alpha 0.8, untouchable, unfocusable, exact sizes, never two overlapping,
+  each only while it draws); `HolidayGeometry` places them from the taskbar's `navigationBars` inset. The layer is fed
+  only what `BarController.check` already has: the strip on view, a full-screen app under the bar, a system panel over
+  a snow window, the keyboard, Presenting, No animations, the season. The accessibility service reads nothing new.
+- **The icon** wears snow and a bauble for the season (`tools/logo.py`, `HOLIDAY`); the themed icon, the mark and the
+  tile are unchanged.
+- `./bento debug holiday [stage barsnow|sides|drift|elf|nap|lights|midnight|noaccess|off]`.
+
 ## 2.3.1 (2026-11-21)
 
 - **A calendar read that fails keeps the last reading.** A query that throws or gives no cursor, and an attendee read
