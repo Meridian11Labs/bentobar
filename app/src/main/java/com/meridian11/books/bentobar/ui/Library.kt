@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,9 @@ fun shelvesOf(cfg: BarConfig, name: (ItemType) -> String, blurb: (ItemType) -> S
     ItemGroup.entries.flatMap { Items.inGroup(it) }.filter { it.offered(now) }.map { type ->
         Shelf(type, name(type), blurb(type), inBar = cfg.items.any { it.type == type.type })
     }
+
+/** The library's clock (wall-clock time), for what it offers in a season: a test holds it at a date of its own. */
+internal val LocalLibraryClock = staticCompositionLocalOf<() -> Long> { { Now.wall() } }
 
 /**
  * Whether the layout takes another item of [type]: the one rule for the library's +, a type carried from the library
@@ -132,7 +136,8 @@ internal fun Library(cfg: BarConfig, edit: BarEdit, lanes: Lanes, reorder: Reord
     val over by Undo.over.collectAsState()
     // What the + just added, while its note stands.
     val added = Undo.added(Undo.noted(kept, over), cfg)
-    val shelves = remember(cfg, res) { shelvesOf(cfg, { res.getString(it.titleRes) }, { res.getString(it.blurbRes) }) }
+    val clock = LocalLibraryClock.current
+    val shelves = remember(cfg, res, clock) { shelvesOf(cfg, { res.getString(it.titleRes) }, { res.getString(it.blurbRes) }, now = clock()) }
     val query = edit.filter
     val shown = remember(shelves, query) { shelves.matching(query) }
     val scroll = rememberScrollState()
