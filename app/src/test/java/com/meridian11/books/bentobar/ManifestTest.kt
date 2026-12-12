@@ -50,6 +50,9 @@ class ManifestTest {
             "android.permission.MODIFY_AUDIO_SETTINGS",
             "android.permission.ACCESS_NOTIFICATION_POLICY",
             "android.permission.WRITE_SETTINGS",
+            // Holiday cheer's snow, Thomas the elf, string lights and confetti: "Display over other apps", given in
+            // Android's settings, and used only while one of them is switched on.
+            "android.permission.SYSTEM_ALERT_WINDOW",
         ), manifest.all("uses-permission").map { it.attr("name") }.toSet())
     }
 

@@ -34,6 +34,10 @@
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Holiday cheer's snow down the sides, Thomas the elf, string lights and confetti: off until the user allows "Display
+         over other apps" in Android's settings, and drawn only while one of them is switched on. Untouchable windows: they
+         never take a touch. The accessibility service draws none of them. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- The app picker for app shortcuts and folders lists launchable apps only. -->
     <queries>
