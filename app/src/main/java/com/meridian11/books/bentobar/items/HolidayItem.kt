@@ -27,8 +27,8 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
     override val group = ItemGroup.TOOLS
     override val single = true
     override val needs = listOf(Access.OVERLAY)
-    // The words change with the date, and on New Year's Eve by the minute.
-    override val refreshMs = 30_000L
+    // The words change on a whole minute, and the year turns in the bar with the confetti: HolidayRules.refreshMs says when.
+    override val refreshMs: Long get() = HolidayRules.refreshMs(HolidayRules.local(clock()))
     // "Thomas the elf" with "Until you send him home" beside it.
     override val menuWidthDp = 380
 
@@ -55,6 +55,9 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
 
     // ---- "Display over other apps"
 
+    /** The question to Android: is "Display over other apps" given? A test counts it. */
+    internal var granted: () -> Boolean = { Accesses.granted(Env.app, Access.OVERLAY) }
+
     /** Debug builds: the access as a staged look has it (given in every stage but `noaccess`); null: as Android has it. */
     @Volatile private var stagedAccess: Boolean? = null
     private var askedAt: Long? = null
@@ -64,7 +67,7 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
      * settings and the effects' layer observe it: it may have been given in Android's settings with BentoBar's window shut.
      */
     internal fun askAccess() {
-        val given = Accesses.granted(Env.app, Access.OVERLAY)
+        val given = granted()
         Setup.state.update { s ->
             if ((Access.OVERLAY in s.access) == given) s else s.copy(access = if (given) s.access + Access.OVERLAY else s.access - Access.OVERLAY)
         }
@@ -81,13 +84,15 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
     override fun menuOpening(item: ItemConfig) = askAccess()
 
     override fun sample(now: Long) {
+        // Off the season the item is a quiet snowflake or nothing, and nothing of it needs the access: Android isn't asked.
+        if (!offered(clock())) return
         val at = askedAt
         if (at == null || now - at >= 5_000L || now < at) { askedAt = now; askAccess() }
     }
 
     @Composable override fun wantsNow(item: ItemConfig, access: Access): Boolean {
         val s by HolidayChoices.state.collectAsState()
-        return access != Access.OVERLAY || s.needsOverlay
+        return access != Access.OVERLAY || HolidayRules.wantsOverlay(s, HolidayRules.local(clock()))
     }
 
     override val menu: @Composable (ItemConfig, MenuHost) -> Unit = { _, host -> HolidayMenu(host) }
@@ -122,8 +127,8 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
             "elf", "nap" -> { s -> s.copy(elf = true) }
             "lights" -> { s -> s.copy(lights = true) }
             "midnight" -> { s -> s.copy(confetti = true) }
-            // The menu says the access is missing only while an effect that needs it is on.
-            "noaccess" -> { s -> if (s.needsOverlay) s else s.copy(confetti = true) }
+            // The menu says the access is missing only while an effect that asks for it is on: the lights do on any date.
+            "noaccess" -> { s -> if (HolidayRules.wantsOverlay(s, HolidayRules.local(clock()))) s else s.copy(lights = true) }
             else -> return null
         }
         if (beforeStaging == null) beforeStaging = HolidayChoices.state.value

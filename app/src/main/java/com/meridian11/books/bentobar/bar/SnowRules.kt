@@ -144,6 +144,12 @@ class SnowField(val width: Float, val height: Float, val side: Float, val densit
         front = -1f
     }
 
+    /** How far around its middle [f] is drawn, in px: a star's arms and the rim. The painter skips it beyond. */
+    fun reach(f: Flake): Float = f.r * 1.6f + 2f * k
+
+    /** How far around its middle [p] is drawn, in px, with its rim. */
+    fun reach(p: Puff): Float = p.r + 1f
+
     /** Starts clearing the drift from left to right, in about a second, with puffs. */
     fun sweep() {
         front = 0f

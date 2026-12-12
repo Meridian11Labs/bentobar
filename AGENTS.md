@@ -144,11 +144,20 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     second behind the items, in the strip's text color). The rest draws over other apps and is the one use of
     `Access.OVERLAY`, "Display over other apps" (`SYSTEM_ALERT_WINDOW`, `Accesses`): `bar/HolidayLayer.kt` owns the
     windows (app overlays through a window context, not the service's token; exact sizes, no touch, no focus, opacity
-    0.8, none overlapping another, each up only while it draws: "BentoBar snow left", "… right", "… ground",
-    "BentoBar lights", "BentoBar confetti"), one Choreographer callback only while something moves (30, 8 or 2 frames a
-    second), and a tick for the times. `BarController.check` tells it what it found already (`holidayLook`: a full-screen
-    app that kept the bar, the keyboard's inset, a system panel over the snow's windows, an app against the bar) and the
-    ground is the `navigationBars` inset, never the window list; the layer reads nothing of the accessibility API.
+    0.8, none overlapping another, each up only while something is drawn in it, by the painter's reach of each flake
+    (`HolidayLayerRules.snow` and `up`): "BentoBar snow left", "… right", "… ground", "BentoBar lights", "BentoBar
+    confetti"; while one is up Android shows its own silent "displaying over other apps" notification), one Choreographer
+    callback only while something moves (30, 8 or 2 frames a second on any refresh rate: `nextDue`, `askIn`; a frame
+    fills in one `Scene` and makes nothing), and a tick for the times (once a second only while the effects show or
+    around New Year's midnight, `tickMs`). It follows the layout itself: the item gone, everything ends. Once per
+    `BarController.check`, and only with a Holiday item, the controller tells it what it found already (`holidayLook`: a
+    full-screen app that kept the bar, told from the home screen it remembered while the taskbar was listed,
+    `HolidayGeometry.home`; the keyboard's inset, a system panel over the snow's windows, an app against the bar); only
+    that look has it read the window metrics and ask for the access again. The ground is the `navigationBars` inset,
+    never the window list; the layer reads nothing of the accessibility API. The item's words change on a whole minute,
+    and it is computed every second around New Year's midnight, so the year turns with the confetti
+    (`HolidayRules.refreshMs`). Confetti counts as asking for the access only from 26 December (`wantsOverlay`), and
+    Setup's rows are those of the types offered now or in the layout (`accessRows`).
     Placing is `bar/HolidayGeometry.kt` and what is up and how fast `HolidayLayerRules`, pure; the effects are pure too:
     `bar/SnowRules.kt` (the sides, the drift, the bar's flakes), `ElfRules.kt` (Thomas the elf and his round),
     `ConfettiRules.kt` (midnight on New Year's Eve, once, and only if the layer shows then), `LightsRules.kt` (the

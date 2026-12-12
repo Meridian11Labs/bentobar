@@ -126,12 +126,18 @@ class HolidayGeometryTest {
         assertFalse(HolidayGeometry.panelOver(listed + bar, barId = 1, over = snowBoxes, screen = screen, ours = snowBoxes + g.lights + g.confetti))
     }
 
-    private fun fullScreenApp(under: Set<Int>, vararg listed: WindowFact) =
-        HolidayGeometry.fullScreenApp(listed.toList(), under.map { BarNeighbours.Under(it, 0, 2560) }.toSet(), screen)
+    private fun under(ids: Set<Int>) = ids.map { BarNeighbours.Under(it, 0, 2560) }.toSet()
+
+    private fun fullScreenApp(under: Set<Int>, vararg listed: WindowFact, home: Int? = null) =
+        HolidayGeometry.fullScreenApp(listed.toList(), under(under), screen, home)
+
+    private fun home(under: Set<Int>, before: Int?, vararg listed: WindowFact) =
+        HolidayGeometry.home(listed.toList(), under(under), screen, before)
 
     /** src/test/resources/windows/fullscreen.txt: the app lies under the bar and the taskbar has gone. */
     @Test fun aFullScreenAppThatKeptTheBarCounts() {
         assertTrue(fullScreenApp(setOf(24), strip, bar, fullScreen))
+        assertTrue("whatever was remembered as the home screen", fullScreenApp(setOf(24), strip, bar, fullScreen, home = 5))
     }
 
     /** The home screen lies under the bar too, on every desktop: with the taskbar over it, it is no full-screen app. */
@@ -139,9 +145,42 @@ class HolidayGeometryTest {
         assertFalse(fullScreenApp(setOf(5), strip, taskbar, bar, home))
         // floating.txt: an app's window over the home screen.
         assertFalse(fullScreenApp(setOf(5), strip, taskbar, bar, WindowFact(22, WindowFact.Kind.OTHER, Box(358, 170, 2201, 230)), floating, home))
-        // A list that ends at a floating window (a dialog, the settings window): the remembered home screen is not the top.
+        // A list that ends at a floating window (a dialog, the settings window): the remembered home screen is not listed.
         assertFalse(fullScreenApp(setOf(5), strip, bar, floating))
         // maximized.txt: against the bar, not under it.
         assertFalse(fullScreenApp(emptySet(), strip, taskbar, bar, WindowFact(24, WindowFact.Kind.APPLICATION, Box(0, 54, 2560, 1516))))
+    }
+
+    /**
+     * The home screen is the app window that lies under the bar while a taskbar is listed (the lowest, under any other):
+     * remembered while no taskbar is listed, and let go by a look with a taskbar that no longer lists it.
+     */
+    @Test fun theHomeScreenIsRememberedFromALookWithTheTaskbar() {
+        assertEquals(5, home(setOf(5), null, strip, taskbar, bar, home))
+        assertEquals(5, home(setOf(5), null, strip, taskbar, bar, WindowFact(22, WindowFact.Kind.OTHER, Box(358, 170, 2201, 230)), floating, home))
+        assertEquals("no taskbar: what was remembered stays", 5, home(setOf(5), 5, strip, bar, home))
+        assertEquals(5, home(setOf(24), 5, strip, bar, fullScreen))
+        assertEquals("nothing remembered, nothing learned without a taskbar", null, home(setOf(5), null, strip, bar, home))
+        assertEquals("a taskbar again, and the home screen not listed: let go", null, home(setOf(5), 5, strip, taskbar, bar, floating))
+    }
+
+    /** The taskbar set to hide: the bare desktop lists the home screen under the bar and no taskbar, and the snow stays. */
+    @Test fun theBareDesktopWithTheTaskbarHiddenIsNoFullScreenApp() {
+        val remembered = home(setOf(5), null, strip, taskbar, bar, home)
+        assertFalse(fullScreenApp(setOf(5), strip, bar, home, home = remembered))
+        assertTrue("without the look that had the taskbar it would hide everything", fullScreenApp(setOf(5), strip, bar, home))
+    }
+
+    /** A full-screen app's own popup on top (a menu, a dialog of its own): the app under the bar is still listed, and counts. */
+    @Test fun aFullScreenAppWithAPopupOfItsOwnOnTopCounts() {
+        val popup = WindowFact(30, WindowFact.Kind.APPLICATION, Box(900, 400, 1400, 800))
+        assertTrue(fullScreenApp(setOf(24), strip, bar, popup, fullScreen, home = 5))
+        assertTrue(fullScreenApp(setOf(24), strip, bar, popup, fullScreen, home, home = 5))
+    }
+
+    /** A floating app over the home screen, with the taskbar: the effects show. */
+    @Test fun aFloatingAppOverTheHomeScreenWithTheTaskbarIsNone() {
+        assertFalse(fullScreenApp(setOf(5), strip, taskbar, bar, floating, home, home = 5))
+        assertFalse(fullScreenApp(setOf(5), strip, taskbar, bar, floating, home))
     }
 }

@@ -60,10 +60,7 @@ object HolidayChoices {
         val lightColors: Lights = Lights.CLASSIC,
         /** Confetti from the item at midnight on New Year's Eve. */
         val confetti: Boolean = true,
-    ) {
-        /** One of the effects that draw over other apps is on, so "Display over other apps" is wanted. Snow in the bar is the strip's own. */
-        val needsOverlay: Boolean get() = sides || elf || lights || confetti
-    }
+    )
 
     private const val FILE = "holiday.json"
     private val json = Json { ignoreUnknownKeys = true }

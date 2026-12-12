@@ -93,7 +93,7 @@ object HolidayPaint {
         val flakes = field.flakes
         for (i in 0 until flakes.size) {
             val f = flakes[i]
-            val reach = f.r * 1.6f + 2f * k
+            val reach = field.reach(f)
             if (f.alpha <= 0f || c.quickReject(f.x - reach, f.y - reach, f.x + reach, f.y + reach)) continue
             if (f.star) {
                 for (a in 0 until 6) {
@@ -122,7 +122,8 @@ object HolidayPaint {
         stroke.strokeWidth = 0.6f * k
         for (i in 0 until puffs.size) {
             val p = puffs[i]
-            if (c.quickReject(p.x - p.r - 1f, p.y - p.r - 1f, p.x + p.r + 1f, p.y + p.r + 1f)) continue
+            val reach = field.reach(p)
+            if (c.quickReject(p.x - reach, p.y - reach, p.x + reach, p.y + reach)) continue
             fill.tone(SNOW, p.alpha)
             c.drawCircle(p.x, p.y, p.r, fill)
             stroke.tone(RIM, PUFF_RIM_ALPHA * p.alpha)

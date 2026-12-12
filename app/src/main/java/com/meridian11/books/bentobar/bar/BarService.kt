@@ -192,6 +192,13 @@ class BarController(private val service: AccessibilityService) {
     private var appAgainstBar = false
     /** What of the layout the effects go by ([tellHoliday] from [onConfig] only when it changed). */
     private var lastHoliday: Triple<Boolean, Boolean, String?>? = null
+    /**
+     * The home screen's window, as the last look with a taskbar listed found it ([HolidayGeometry.home]): with the taskbar
+     * hidden it lies under the bar alone, which is no full-screen app.
+     */
+    private var holidayHome: Int? = null
+    /** A [check] is under way: what the strips' coming and going would tell the holiday effects is told once, at its end. */
+    private var checking = false
 
     /**
      * Presses outside the bar are heard by one strip's window alone (the first on view: [PopupRules.watchingArea]), and
@@ -388,8 +395,9 @@ class BarController(private val service: AccessibilityService) {
         showing = false // before the windows go: a measure on its way finds the bar gone
         for (strip in strips) strip.hide()
         noteOnView()
-        // The holiday effects show only with the bar: their windows go, and what runs waits for its return.
-        holiday.hide()
+        // The holiday effects show only with the bar: their windows go, and what runs waits for its return. A check that
+        // hides the bar tells them so at its end.
+        if (!checking) holiday.hide()
         // Readings still to come were for a strip that is gone: its return asks again.
         colors.stripLeft()
         awake.update()
@@ -424,7 +432,7 @@ class BarController(private val service: AccessibilityService) {
         if (onView.value.isEmpty() != none) {
             trace("strip ${if (none) "on view" else "off view"}")
             colors.contentChanged(!none)
-            tellHoliday()
+            if (!checking) tellHoliday(measure = false)
         }
     }
 
@@ -496,7 +504,14 @@ class BarController(private val service: AccessibilityService) {
         if (Ticker.running) Ticker.refresh()
         BarRules.geometry(cfg).let { if (it != lastGeometry) { lastGeometry = it; scan() } }
         BarRules.chipInputs(cfg).let { if (it != lastChip) { lastChip = it; Chips.update(service) } }
-        Triple(cfg.presenting, cfg.noAnimations, cfg.items.firstOrNull { it.type == HolidayItem.type }?.id).let { if (it != lastHoliday) { lastHoliday = it; tellHoliday() } }
+        // The holiday effects: an item that came gets a look at the bar (nothing was read for them without one); presenting
+        // or the motion changed is told. An item that went ends its effects in the layer, which follows the layout.
+        Triple(cfg.presenting, cfg.noAnimations, cfg.items.firstOrNull { it.type == HolidayItem.type }?.id).let {
+            if (it == lastHoliday) return@let
+            val came = it.third != null && lastHoliday?.third == null
+            lastHoliday = it
+            if (came) main.post(quickCheck) else tellHoliday(measure = false)
+        }
     }
 
     // ---- where the status bar is -------------------------------------------------------------
@@ -517,6 +532,12 @@ class BarController(private val service: AccessibilityService) {
      */
     private fun check(full: Boolean) {
         if (!started) return
+        checking = true
+        try { look(full) } finally { checking = false }
+    }
+
+    /** [check]'s look, which ends in telling the holiday effects what it found ([holidayLook]). */
+    private fun look(full: Boolean) {
         val metrics = wm.currentWindowMetrics
         val screenW = metrics.bounds.width()
         val inset = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
@@ -574,41 +595,43 @@ class BarController(private val service: AccessibilityService) {
 
     /**
      * Holiday cheer's effects ([HolidayLayer]) hear what this look found, from what it has already: the windows' kinds and
-     * places, the window metrics and [neighbours]. Nothing more is read for them. A full-screen app that kept the bar, the
-     * keyboard, or a panel of the system's over where the snow falls hides them.
+     * places, the window metrics and [neighbours]. Nothing more is read for them, and nothing at all without a Holiday item
+     * in the layout. A full-screen app that kept the bar, the keyboard, or a panel of the system's over where the snow
+     * falls hides them.
      */
     private fun holidayLook(metrics: WindowMetrics, listed: List<WindowFact>, s: BarSnapshot?) {
+        if (Store.config.value.items.none { it.type == HolidayItem.type }) return
         val insets = metrics.windowInsets
         val screen = metrics.bounds.box()
         val g = HolidayGeometry.of(screen, insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top,
             insets.getInsets(WindowInsets.Type.navigationBars()).bottom, density)
         val snow = listOf(g.left, g.right, g.ground)
+        holidayHome = HolidayGeometry.home(listed, neighbours.under, screen, holidayHome)
         holidayFacts = holidayFacts.copy(
-            appUnderBar = HolidayGeometry.fullScreenApp(listed, neighbours.under, screen),
+            appUnderBar = HolidayGeometry.fullScreenApp(listed, neighbours.under, screen, holidayHome),
             keyboardUp = insets.isVisible(WindowInsets.Type.ime()),
             panelOver = HolidayGeometry.panelOver(listed, s?.windowId, snow, screen,
                 ours = snow + listOf(g.lights, g.confetti, g.left(underLights = true), g.right(underLights = true))),
         )
         appAgainstBar = neighbours.against.isNotEmpty()
-        tellHoliday()
+        tellHoliday(measure = true)
     }
 
     /**
      * Tells the holiday effects where things stand: what the last look found, whether a strip is on view, presenting, the
-     * motion, the season, and where the Holiday item is drawn on the screen (the confetti bursts from it).
+     * motion, the season, and where the Holiday item is drawn on the screen (the confetti bursts from it). With [measure]
+     * (from [check] alone) they read the window metrics and ask for the access again. Nothing without a Holiday item.
      */
-    private fun tellHoliday() {
+    private fun tellHoliday(measure: Boolean) {
         if (!started) return
         val cfg = Store.config.value
-        val id = cfg.items.firstOrNull { it.type == HolidayItem.type }?.id
-        val at = id?.let { item ->
-            strips.firstOrNull { it.shown && item in it.placed }?.let { strip ->
-                val where = strip.locationOnScreen()
-                Rect(strip.placed.getValue(item)).apply { offset(where[0], where[1]) }
-            }
+        val id = cfg.items.firstOrNull { it.type == HolidayItem.type }?.id ?: return
+        val at = strips.firstOrNull { it.shown && id in it.placed }?.let { strip ->
+            val where = strip.locationOnScreen()
+            Rect(strip.placed.getValue(id)).apply { offset(where[0], where[1]) }
         }
         holiday.update(holidayFacts.copy(stripOnView = showing && onView.value.isNotEmpty(), presenting = cfg.presenting,
-            motionOff = Motion.scale(service) == 0f, inSeason = HolidayRules.inSeason(HolidayRules.local(Now.wall()))), appAgainstBar, at)
+            motionOff = Motion.scale(service) == 0f, inSeason = HolidayRules.inSeason(HolidayRules.local(Now.wall()))), appAgainstBar, at, measure)
     }
 
     /** adb `debug trace on|off`: logs every move and resize with its cause, to chase jitter. */

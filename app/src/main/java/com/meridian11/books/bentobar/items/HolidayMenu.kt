@@ -56,7 +56,7 @@ internal fun HolidayMenu(host: MenuHost) {
     val on = paused == null
     fun choose(change: (HolidayChoices.State) -> HolidayChoices.State) = HolidayChoices.update(change)
     MenuCard(Sym.AC_UNIT, stringResource(R.string.item_holiday_title), HolidayText.head(t)) {
-        if (!allowed && s.needsOverlay) {
+        if (!allowed && HolidayRules.wantsOverlay(s, t)) {
             MenuNote(stringResource(Accesses.explain(Access.OVERLAY)))
             MenuEntry(Sym.TOGGLE_ON, stringResource(Accesses.allow(Access.OVERLAY))) {
                 host.close()
@@ -74,7 +74,7 @@ internal fun HolidayMenu(host: MenuHost) {
         if (s.sides) {
             ChoiceLabel(stringResource(R.string.holiday_how_much))
             MenuSegment(amounts().map { it.second }, Amount.entries.indexOf(s.amount)) { i -> choose { it.copy(amount = Amount.entries[i]) } }
-            MenuEntry(Sym.DESKTOP_WINDOWS, stringResource(R.string.holiday_settle), modifier = Modifier.padding(start = UNDER), checked = s.settle) {
+            MenuEntry(Sym.DESKTOP_WINDOWS, stringResource(R.string.holiday_settle), modifier = Modifier.padding(start = UNDER), enabled = on, checked = s.settle) {
                 choose { it.copy(settle = !it.settle) }
             }
             if (HolidayRun.hasDrift) MenuEntry(Sym.CLEAR_ALL, stringResource(R.string.holiday_sweep), modifier = Modifier.padding(start = UNDER), enabled = on) {

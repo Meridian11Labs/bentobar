@@ -1,5 +1,6 @@
 package com.meridian11.books.bentobar.items
 
+import com.meridian11.books.bentobar.data.HolidayChoices
 import com.meridian11.books.bentobar.items.HolidayRules.Day
 import com.meridian11.books.bentobar.items.HolidayRules.LayerFacts
 import org.junit.Assert.assertEquals
@@ -132,5 +133,77 @@ class HolidayRulesTest {
 
     @Test fun nothingIsSaidOutOfSeason() {
         assertNull(HolidayRules.barText(at("2027-02-14T12:00"), words))
+    }
+
+    /**
+     * What the bar shows at each of the Ticker's ticks from [from] to [to]: the ticks come on the second (5 ms after it),
+     * every [everyMs] (2 s under battery saver), and the item's words are worked out again only when its
+     * `refreshMs` has passed since they last were ([TickRules.due], as `TickLoop` asks it). Each tick's words must be the
+     * words for its own time: none is a tick late, let alone the half minute a flat 30 s refresh allowed.
+     */
+    private fun ticksFrom(from: String, to: String, everyMs: Long = 1_000L): Int {
+        var t = at(from).plusNanos(5_000_000)
+        val end = at(to)
+        var elapsed = 10_000_000L
+        var last: Long? = null
+        var said: String? = null
+        var computed = 0
+        while (t.isBefore(end)) {
+            if (last == null || TickRules.due(elapsed, last, HolidayRules.refreshMs(t))) {
+                said = HolidayRules.barText(t, words)
+                last = elapsed
+                computed++
+            }
+            assertEquals("the bar at $t", HolidayRules.barText(t, words), said)
+            t = t.plusNanos(everyMs * 1_000_000)
+            elapsed += everyMs
+        }
+        return computed
+    }
+
+    /** At midnight on New Year's Eve the bar says Happy 2027 at the first tick of the year, as the confetti bursts. */
+    @Test fun theYearTurnsInTheBarOnTheFirstTickAfterMidnight() {
+        ticksFrom("2026-12-31T23:57:00", "2027-01-01T00:03:00")
+        ticksFrom("2026-12-31T23:57:00", "2027-01-01T00:03:00", everyMs = 2_000L)
+        assertEquals("every second around midnight", 1_000L, HolidayRules.refreshMs(at("2026-12-31T23:58:00")))
+        assertEquals(1_000L, HolidayRules.refreshMs(at("2026-12-31T23:59:59.500")))
+        assertEquals(1_000L, HolidayRules.refreshMs(at("2027-01-01T00:00:01")))
+        assertEquals(1_000L, HolidayRules.refreshMs(at("2027-01-01T00:00:59.999")))
+    }
+
+    /** Every other change of the words falls on a whole minute too, and is shown at its first tick; between, nothing is worked out. */
+    @Test fun theWordsChangeOnTheFirstTickOfTheirMinute() {
+        ticksFrom("2026-12-24T23:58:30", "2026-12-25T00:01:30")
+        ticksFrom("2026-12-31T17:58:30", "2026-12-31T18:01:30")
+        ticksFrom("2026-12-31T22:58:30", "2026-12-31T23:03:30")
+        ticksFrom("2026-12-31T22:58:30", "2026-12-31T23:03:30", everyMs = 2_000L)
+        ticksFrom("2027-01-01T23:59:00", "2027-01-02T00:01:00")
+        // An ordinary hour: once a minute, where the flat 30 s asked twice.
+        assertEquals(60, ticksFrom("2026-12-12T10:00:00", "2026-12-12T11:00:00"))
+        assertTrue("a minute's first tick asks again", HolidayRules.refreshMs(at("2026-12-12T10:00:00.005")) - TickRules.SLACK_MS <= 1_000L)
+        assertTrue("its later ticks don't", HolidayRules.refreshMs(at("2026-12-12T10:00:30.005")) - TickRules.SLACK_MS > 30_000L)
+    }
+
+    /**
+     * Confetti is on from the start, so it asks for "Display over other apps" only when New Year's Eve is near: from
+     * 26 December to 1 January. The effects a person switches on ask at once, whatever the date.
+     */
+    @Test fun confettiAsksForTheAccessOnlyFromTheTwentySixthToNewYearsDay() {
+        assertFalse(HolidayRules.confettiAsks(at("2026-12-01T00:00")))
+        assertFalse(HolidayRules.confettiAsks(at("2026-12-25T23:59:59.999")))
+        assertTrue(HolidayRules.confettiAsks(at("2026-12-26T00:00")))
+        assertTrue(HolidayRules.confettiAsks(at("2026-12-31T23:59:59")))
+        assertTrue(HolidayRules.confettiAsks(at("2027-01-01T23:59:59")))
+        assertFalse(HolidayRules.confettiAsks(at("2027-01-02T00:00")))
+        assertFalse(HolidayRules.confettiAsks(at("2027-07-04T12:00")))
+
+        val defaults = HolidayChoices.State()
+        assertTrue("confetti stays on by default", defaults.confetti)
+        assertFalse("a new item in December asks nothing yet", HolidayRules.wantsOverlay(defaults, at("2026-12-12T10:00")))
+        assertTrue(HolidayRules.wantsOverlay(defaults, at("2026-12-28T10:00")))
+        assertFalse(HolidayRules.wantsOverlay(defaults.copy(confetti = false), at("2026-12-28T10:00")))
+        for (on in listOf(defaults.copy(sides = true), defaults.copy(elf = true), defaults.copy(lights = true)))
+            assertTrue("$on asks at once", HolidayRules.wantsOverlay(on, at("2026-12-12T10:00")))
+        assertFalse("snow in the bar is the strip's own", HolidayRules.wantsOverlay(defaults.copy(confetti = false, barSnow = true), at("2026-12-28T10:00")))
     }
 }

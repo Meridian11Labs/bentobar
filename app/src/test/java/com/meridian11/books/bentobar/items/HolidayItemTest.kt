@@ -196,6 +196,36 @@ class HolidayItemTest {
         assertTrue(HolidayItem.debug(emptyList())!!.startsWith("holiday:"))
     }
 
+    /** The Ticker asks the item again by its own clock: every second around New Year's midnight, else once a minute. */
+    @Test fun itsWordsAreAskedForAgainByItsClock() {
+        HolidayItem.clock = { wall("2026-12-31T23:59:59.900") }
+        assertEquals(1_000L, HolidayItem.refreshMs)
+        HolidayItem.clock = { wall("2027-01-01T00:00:00.005") }
+        assertEquals(1_000L, HolidayItem.refreshMs)
+        HolidayItem.clock = { wall("2026-12-12T10:00:30.005") }
+        assertEquals(HolidayRules.refreshMs(LocalDateTime.parse("2026-12-12T10:00:30.005")), HolidayItem.refreshMs)
+        assertTrue("not before the next minute", HolidayItem.refreshMs > 30_000L)
+    }
+
+    /** Out of the season the item draws nothing and asks for no access: its sample doesn't ask Android either. */
+    @Test fun offSeasonTheSampleAsksAndroidNothing() {
+        var asked = 0
+        val before = HolidayItem.granted
+        HolidayItem.granted = { asked++; false }
+        try {
+            HolidayItem.clock = { wall("2027-03-01T12:00") }
+            HolidayItem.onLive()
+            HolidayItem.sample(0L)
+            HolidayItem.sample(10_000L)
+            assertEquals(0, asked)
+            HolidayItem.clock = { wall("2026-12-12T10:00") }
+            HolidayItem.sample(20_000L)
+            assertEquals("in the season, every 5 s", 1, asked)
+        } finally {
+            HolidayItem.granted = before
+        }
+    }
+
     @Test fun eachStageTheMenuTestComposesIsKnown() {
         assertEquals(listOf("stage sides", "stage elf", "stage noaccess", "stage lights"), HolidayItem.stages)
         for (stage in HolidayItem.stages) assertNotNull(stage, HolidayItem.debug(stage.split(" ")))

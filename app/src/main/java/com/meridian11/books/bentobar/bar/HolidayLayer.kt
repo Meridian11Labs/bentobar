@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
 import android.util.Log
@@ -26,6 +27,7 @@ import com.meridian11.books.bentobar.items.Accesses
 import com.meridian11.books.bentobar.items.HolidayItem
 import com.meridian11.books.bentobar.items.HolidayRules
 import com.meridian11.books.bentobar.items.HolidayRun
+import com.meridian11.books.bentobar.items.Ticker
 import com.meridian11.books.bentobar.ui.Setup
 import com.meridian11.books.bentobar.util.Now
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +37,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.util.EnumMap
 import java.util.EnumSet
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -51,15 +54,17 @@ import kotlin.random.Random
  * window manager: that one hangs every window it adds from the accessibility connection's token, which would put them
  * over the status bar, the taskbar and the system's panels. Each takes no touch and no focus, has an exact size and
  * place and a title, and an opacity of 0.8, the most at which Android lets a touch through an untrusted overlay; none
- * overlaps another ([HolidayGeometry]). A window is up only while something is drawn in it ([HolidayLayerRules.up]),
- * never while "Display over other apps" is not given, and an add that throws (the access taken back) is caught, logged
- * in one line and counts as not allowed.
+ * overlaps another ([HolidayGeometry]). A window is up only while something is drawn in it ([HolidayLayerRules.up]: the
+ * band along the ground waits for the first flake to fall that far), never while "Display over other apps" is not given,
+ * and an add that throws (the access taken back) is caught, logged in one line and counts as not allowed.
  *
  * One Choreographer callback draws every window, and only while something moves: 30 frames a second, 8 for a nap or the
- * lights alone, 2 for a drift alone, none while nothing moves ([HolidayLayerRules.fps]). The effects step by the time
- * that passed; nothing is logged per frame. While the layer is hidden its windows go and no frame is drawn; what runs
- * comes back as it was. The times (when the snow stops, when Thomas's visit ends) are [HolidayRun]'s and go on: a tick
- * once a second in the season watches them, the season and midnight.
+ * lights alone, 2 for a drift alone, none while nothing moves ([HolidayLayerRules.fps]), each asked for so that it lands
+ * on the display's refresh that keeps the rate ([HolidayLayerRules.nextDue]). The effects step by the time that passed;
+ * a frame makes no object, and nothing is logged per frame. While the layer is hidden its windows go and no frame is
+ * drawn; what runs comes back as it was. The times (when the snow stops, when Thomas's visit ends) are [HolidayRun]'s and
+ * go on: a tick watches them, the season and midnight, once a second while the effects show and around New Year's
+ * midnight, else once a minute ([HolidayLayerRules.tickMs]).
  */
 internal class HolidayLayer(private val context: Context, private val main: Handler, private val scope: CoroutineScope) {
     private val tag = BarService.TAG
@@ -83,12 +88,19 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
     private var season = false
     private var shows = false
     private var lightsShow = false
+    /**
+     * Android's answer to "is Display over other apps given?": asked on a look from `check` and when Setup's state says it
+     * changed; null: to be asked at the next decision that needs it.
+     */
+    private var granted: Boolean? = null
     private var access = false
     /** When an add last threw: the layer waits [RETRY_MS] before it asks Android for a window again. */
     private var refusedAt = -RETRY_MS
     private var geo: HolidayGeometry.Windows? = null
     private var screen: Box? = null
     private var density = 0f
+    /** The display's refreshes a second, which the frames are paced by. */
+    private var hz = 60f
 
     // What runs, in memory only.
     private var field: SnowField? = null
@@ -106,7 +118,12 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
     private var lastLocal: LocalDateTime? = null
 
     private val panes = EnumMap<Win, Pane>(Win::class.java)
+    /** What runs as the windows see it, and the windows up for it: filled in again for each frame, never made anew. */
+    private val scene = Scene()
+    private val up: EnumSet<Win> = EnumSet.noneOf(Win::class.java)
     private var frameAt = 0L
+    /** When the next frame is due by its rate ([HolidayLayerRules.nextDue]), in ns; 0: none. */
+    private var due = 0L
     /** The frames a second the next frame was asked for at; 0: none is asked for. */
     private var asked = 0
     private var inFrame = false
@@ -118,8 +135,10 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         if (started) return
         started = true
         scope.launch { HolidayChoices.state.collect { decide() } }
-        // "Display over other apps" given or taken back in Android's settings, as Setup and the item observe it.
-        scope.launch { Setup.state.map { Access.OVERLAY in it.access }.distinctUntilChanged().collect { decide() } }
+        // "Display over other apps" given or taken back in Android's settings, as Setup and the item observe it: asked again.
+        scope.launch { Setup.state.map { Access.OVERLAY in it.access }.distinctUntilChanged().collect { granted = null; decide() } }
+        // The Holiday item taken out of the layout (or put back): what it ran ends at once, whatever the bar says next.
+        scope.launch { Store.config.map { c -> c.items.any { it.type == HolidayItem.type } }.distinctUntilChanged().collect { decide() } }
         scope.launch { HolidayRun.staged.collect { staged = it; decide() } }
         scope.launch { HolidayRun.sweep.collect { field?.sweep(); apply() } }
         main.post(tick)
@@ -132,7 +151,7 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         main.removeCallbacks(regrounded)
         main.removeCallbacks(again)
         frames(0)
-        for (w in Win.entries) takeDown(w)
+        for (w in WINS) takeDown(w)
         drop()
         paneContext = null
         wm = null
@@ -140,14 +159,15 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
     /**
      * What a look at the bar found: [facts] for [HolidayRules.layerShows], whether an app's window lies against the bar
-     * (the lights fade out for it), and where the Holiday item is drawn on the screen. The window metrics are read again
-     * (the ground, the status bar), and Android is asked whether the access is given, only while something may show.
+     * (the lights fade out for it), and where the Holiday item is drawn on the screen. With [measure] (a look by
+     * `BarController.check`) the window metrics are read again (the ground, the status bar, the display's refresh) and
+     * Android is asked whether the access is given, only while something may show; a strip coming or going reads neither.
      */
-    fun update(facts: HolidayRules.LayerFacts, appAgainstBar: Boolean, itemAt: Rect?) {
+    fun update(facts: HolidayRules.LayerFacts, appAgainstBar: Boolean, itemAt: Rect?, measure: Boolean) {
         this.facts = facts
         this.appAgainstBar = appAgainstBar
         this.itemAt = itemAt
-        decide(measure = true)
+        decide(measure)
     }
 
     /** The bar left the screen: every window goes, and what runs waits as it is. */
@@ -160,8 +180,8 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
     fun dump(): String {
         val g = geo
         val f = field
-        return "holiday-layer: windows=${panes.keys.joinToString(",") { it.name.lowercase() }} fps=$fps shows=$shows access=$access " +
-            "season=$season wants=$wants ground=${g?.groundY} top=${g?.top} side=${g?.side} " +
+        return "holiday-layer: windows=${panes.keys.joinToString(",") { it.name.lowercase() }} fps=$fps hz=${hz.roundToInt()} " +
+            "tick=${tickEvery / 1000}s shows=$shows access=$access season=$season wants=$wants ground=${g?.groundY} top=${g?.top} side=${g?.side} " +
             "snow=${f?.let { "flakes=${it.flakes.size} falling=${it.falling} drift=${it.hasDrift}" } ?: "none"} " +
             "elf=${elf?.let { "${it.pose.name.lowercase()} home=$sentHome" } ?: "none"} lights=${strand?.let { "${(lightsAlpha * 100).roundToInt()}%" } ?: "none"} " +
             "confetti=${confetti?.bits?.size ?: "none"} staged=${staged ?: "none"}"
@@ -171,13 +191,14 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
     /**
      * What the choices, the facts and the season ask for now: which effects run, whether the layer shows, and what is made
-     * or let go. Runs on a look at the bar, a change of the choices or the access, a staged look, and the tick.
+     * or let go. Runs on a look at the bar, a change of the choices, the access or the layout, a staged look, and the tick.
      */
     private fun decide(measure: Boolean = false) {
         if (!started) return
         val c = HolidayChoices.state.value
         val hasItem = Store.config.value.items.any { it.type == HolidayItem.type }
-        season = HolidayRules.inSeason(HolidayRules.local(Now.wall()))
+        val local = HolidayRules.local(Now.wall())
+        season = HolidayRules.inSeason(local)
         wants = HolidayLayerRules.wants(c, hasItem, season)
         // Out of the season, or with the item gone, every effect stops at once.
         if (!hasItem || !season) drop()
@@ -188,11 +209,11 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         if (!shows) { lightsAlpha = 0f; confetti = null }
         if (shows && (wants.any || alive())) {
             if (measure || geo == null) measure()
-            access = Accesses.granted(context, Access.OVERLAY) && SystemClock.uptimeMillis() - refusedAt >= RETRY_MS
+            if (measure || granted == null) granted = Accesses.granted(context, Access.OVERLAY)
+            access = granted == true && SystemClock.uptimeMillis() - refusedAt >= RETRY_MS
         }
         follow(c)
-        val every = if (season && wants.any) 1_000L else 60_000L
-        if (every < tickEvery) { main.removeCallbacks(tick); main.postDelayed(tick, every); tickEvery = every }
+        schedule(HolidayLayerRules.tickMs(wants, shows, local))
         apply()
     }
 
@@ -282,8 +303,9 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
     /**
      * The window metrics, as `BarController.check` reads them: the screen, the status bar's height and the
-     * `navigationBars` inset that shows. A ground that moved moves the drift (it falls away and settles anew) and Thomas
-     * (he drops or hops to it); another screen (its size, its density, the status bar) lets everything go, to start anew.
+     * `navigationBars` inset that shows, and the display's refresh. A ground that moved moves the drift (it falls away and
+     * settles anew) and Thomas (he drops or hops to it); another screen (its size, its density, the status bar) lets
+     * everything go, to start anew.
      */
     private fun measure() {
         val m = runCatching { metricsWm.currentWindowMetrics }.getOrNull() ?: return
@@ -303,42 +325,46 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
             field?.ground(ground)
             elf?.ground(ground)
         }
+        hz = runCatching { context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate }
+            .getOrNull()?.takeIf { it >= 1f } ?: 60f
     }
 
     // ---- the windows
 
-    /** Which windows are up for what runs now, placed; then the frames for it. An add that fails takes every window down. */
+    /**
+     * Which windows are up for what runs now, placed; then the frames for it. An add that fails takes every window down.
+     * Runs for every frame: it fills in the one [scene] and [up] there are, and makes nothing.
+     */
     private fun apply() {
         if (!started) return
         val g = geo
-        val scene = scene()
-        val up = if (g == null) emptySet() else HolidayLayerRules.up(scene, g)
+        fill()
+        if (g == null) up.clear() else HolidayLayerRules.up(scene, g, up)
         // What comes is up before what goes leaves, so no frame shows neither.
-        if (g != null) for (w in up) if (!place(w, g, Win.LIGHTS in up)) { refused(); return }
-        for (w in Win.entries) if (w !in up) takeDown(w)
-        for (p in panes.values) p.invalidate()
+        if (g != null) for (w in WINS) if (w in up && !place(w, g, Win.LIGHTS in up)) { refused(); return }
+        for (w in WINS) if (w !in up) takeDown(w)
+        for (w in WINS) panes[w]?.invalidate()
         fps = if (g == null) 0 else HolidayLayerRules.fps(scene)
         frames(fps)
     }
 
-    private fun scene(): Scene {
-        val fl = field
-        val e = elf?.takeIf { !it.gone }
+    /** [scene] as things stand now. */
+    private fun fill() {
+        val s = scene
         val g = geo
-        val s = screen
+        val sc = screen
+        val e = elf?.takeIf { !it.gone }
         val target = lightsTarget()
-        return Scene(
-            access = access,
-            shows = shows,
-            flakes = fl != null && (fl.falling || fl.flakes.isNotEmpty()),
-            puffs = fl != null && fl.puffs.isNotEmpty(),
-            drift = fl?.hasDrift == true,
-            elf = if (e != null && g != null && s != null) HolidayGeometry.thomas(e.x, e.y, e.density, s.left, g.top) else null,
-            elfNapping = e?.napping == true,
-            lights = strand != null && (lightsAlpha > 0f || target > 0f),
-            lightsFading = strand != null && lightsAlpha != target,
-            confetti = confetti?.done == false,
-        )
+        s.access = access
+        s.shows = shows
+        // First: the sides start under the lights while they are up, and the snow is placed by that.
+        s.lights = strand != null && (lightsAlpha > 0f || target > 0f)
+        s.lightsFading = strand != null && lightsAlpha != target
+        HolidayLayerRules.snow(s, field, g, sc?.left ?: 0)
+        if (e != null && g != null && sc != null) HolidayGeometry.thomas(e.x, e.y, e.density, sc.left, g.top) { l, t, r, b -> s.thomas(l, t, r, b) }
+        else s.thomas(null)
+        s.elfNapping = e?.napping == true
+        s.confetti = confetti?.done == false
     }
 
     private fun lightsTarget() = if (wants.lights && lightsShow && strand != null) 1f else 0f
@@ -398,7 +424,7 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
      */
     private fun refused() {
         access = false
-        for (w in Win.entries) takeDown(w)
+        for (w in WINS) takeDown(w)
         fps = 0
         frames(0)
         HolidayItem.askAccess()
@@ -452,20 +478,35 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
     private val frame = Choreographer.FrameCallback { nanos -> onFrame(nanos) }
 
-    /** Frames at [rate] a second from now on; 0: none. A faster rate than the one asked for asks at once. */
+    /**
+     * Frames at [rate] a second from now on; 0: none. From a frame the next is asked for to land on the display's refresh
+     * that keeps the rate, whatever the display's ([HolidayLayerRules.nextDue], [HolidayLayerRules.askIn]); a faster rate
+     * than the one asked for asks at once.
+     */
     private fun frames(rate: Int) {
         if (rate <= 0) {
             if (asked > 0) choreographer.removeFrameCallback(frame)
             asked = 0
             frameAt = 0L
+            due = 0L
             return
         }
         if (asked >= rate) return
         if (asked > 0) choreographer.removeFrameCallback(frame)
-        // From a frame, the next is the rate's time away (a little less: it lands on the next vsync after it).
-        choreographer.postFrameCallbackDelayed(frame, if (inFrame) max(0L, 1_000L / rate - VSYNC_SLACK_MS) else 0L)
+        val delay = if (inFrame) {
+            due = HolidayLayerRules.nextDue(due, frameAt, rate)
+            HolidayLayerRules.askIn(due, monotonicNanos(), hz)
+        } else 0L
+        choreographer.postFrameCallbackDelayed(frame, delay)
         asked = rate
     }
+
+    /**
+     * Now on the frames' clock: CLOCK_MONOTONIC, as Choreographer's frame times are (and a test's looper clock, which
+     * `System.nanoTime` in the app's code is not). Before Android 15 in whole milliseconds, which the delay is anyway.
+     */
+    private fun monotonicNanos(): Long =
+        if (Build.VERSION.SDK_INT >= 35) SystemClock.uptimeNanos() else SystemClock.uptimeMillis() * 1_000_000L
 
     private fun onFrame(nanos: Long) {
         asked = 0
@@ -502,14 +543,26 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
     }
 
     private val again = Runnable { decide() }
-    private val regrounded = Runnable { decide(measure = true) }
+    /** New insets on a window of the layer's (the taskbar hidden or shown): the ground is read again, and nothing else. */
+    private val regrounded = Runnable { if (started && geo != null) { measure(); decide() } }
 
     private val tick = Runnable { tick() }
 
+    /** The tick within [every] ms: one asked for later than that is asked for again. */
+    private fun schedule(every: Long) {
+        if (every >= tickEvery) return
+        main.removeCallbacks(tick)
+        main.postDelayed(tick, delayOf(every))
+        tickEvery = every
+    }
+
+    /** Once a second on the second (just after the Ticker's, so the year turns in the bar and the confetti together); else [every]. */
+    private fun delayOf(every: Long) = if (every <= 1_000L) 1_000L - Math.floorMod(Now.wall(), 1_000L) + TICK_AFTER_MS else every
+
     /**
-     * Once a second in the season with the item (else once a minute): the snow's time and Thomas's visit, which run on
-     * while the layer is hidden; the season's first and last day; and midnight on New Year's Eve, which fires only if
-     * the layer shows at that moment ([ConfettiRules.fires]).
+     * The snow's time and Thomas's visit, which run on while the layer is hidden; the season's first and last day; and
+     * midnight on New Year's Eve, which fires only if the layer shows at that moment ([ConfettiRules.fires]). Then the
+     * next, as [HolidayLayerRules.tickMs] says.
      */
     private fun tick() {
         if (!started) return
@@ -522,9 +575,14 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         val prev = lastLocal
         lastLocal = local
         if (HolidayRules.inSeason(local) != season) decide()
-        if (prev != null && wants.confetti && ConfettiRules.fires(prev, local, shows && access)) { burst(); apply() }
-        tickEvery = if (season && wants.any) 1_000L else 60_000L
-        main.postDelayed(tick, tickEvery)
+        if (prev != null && wants.confetti && ConfettiRules.fires(prev, local, shows && access)) {
+            burst()
+            // The bar says the new year in the same moment.
+            Ticker.refresh(HolidayItem.type)
+            apply()
+        }
+        tickEvery = HolidayLayerRules.tickMs(wants, shows, local)
+        main.postDelayed(tick, delayOf(tickEvery))
     }
 
     private companion object {
@@ -532,10 +590,12 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         const val OPACITY = 0.8f
         /** The lights fade out and in over 300 ms. */
         const val FADE_S = 0.3f
-        /** A frame asked for this much sooner than the rate's time lands on the vsync that keeps the rate. */
-        const val VSYNC_SLACK_MS = 10L
         /** After a refused add, this long before the next. */
         const val RETRY_MS = 5_000L
+        /** The tick once a second comes this long after the second (the Ticker's 5 ms after it). */
+        const val TICK_AFTER_MS = 10L
+        /** The windows, in their order, for the frames' loops (which make no iterator). */
+        val WINS = Win.entries.toTypedArray()
 
         fun amountOf(a: HolidayChoices.Amount) = when (a) {
             HolidayChoices.Amount.LIGHT -> SnowField.Amount.LIGHT
@@ -553,8 +613,8 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
 /**
  * What the holiday layer decides, as plain facts ([HolidayLayer] carries it out; `HolidayLayerRulesTest`): which effects
- * the choices ask for, which windows are up for what runs, how many frames a second they are drawn at, and whether a
- * strip has snow in it.
+ * the choices ask for, which windows are up for what runs, how many frames a second they are drawn at and when each is
+ * asked for, how often the layer's tick runs, and whether a strip has snow in it.
  */
 internal object HolidayLayerRules {
     /** The layer's windows, by their titles (docs/design/2.4/holiday.md, "Windows"). */
@@ -579,53 +639,156 @@ internal object HolidayLayerRules {
         if (!hasItem || !inSeason) Wants() else Wants(c.sides, c.elf, c.lights, c.confetti)
 
     /**
-     * What runs, as the windows see it. [access]: "Display over other apps" is given; [shows]: [HolidayRules.layerShows].
-     * [flakes]: snow falls or is still in flight; [puffs]: snow thrown off the drift; [drift]: the drift stands; [elf]:
-     * Thomas's box on the screen, null without him; [lights]: the strand is drawn (fading counts); [confetti]: it flies.
+     * What runs, as the windows see it ([up], [fps]). The layer keeps one and fills it in again for every frame, so a frame
+     * makes no object. [access]: "Display over other apps" is given; [shows]: [HolidayRules.layerShows]. [snowing]: snow
+     * falls or flakes are still in flight, whether or not one has reached a window yet; [snowLeft], [snowRight],
+     * [snowGround]: a flake or a puff of it is in that window now ([snow]); [puffs]: snow thrown off the drift flies;
+     * [drift]: the drift stands; [elf]: Thomas is there, his box on the screen from [elfLeft] to [elfBottom] ([thomas]);
+     * [lights]: the strand is drawn (fading counts); [confetti]: it flies.
      */
-    data class Scene(
-        val access: Boolean,
-        val shows: Boolean,
-        val flakes: Boolean = false,
-        val puffs: Boolean = false,
-        val drift: Boolean = false,
-        val elf: Box? = null,
-        val elfNapping: Boolean = false,
-        val lights: Boolean = false,
-        val lightsFading: Boolean = false,
-        val confetti: Boolean = false,
-    )
+    class Scene {
+        var access = false
+        var shows = false
+        var snowing = false
+        var snowLeft = false
+        var snowRight = false
+        var snowGround = false
+        var puffs = false
+        var drift = false
+        var elf = false
+            private set
+        var elfLeft = 0
+            private set
+        var elfTop = 0
+            private set
+        var elfRight = 0
+            private set
+        var elfBottom = 0
+            private set
+        var elfNapping = false
+        var lights = false
+        var lightsFading = false
+        var confetti = false
+
+        /** Thomas is in [box] on the screen; null: he isn't there. */
+        fun thomas(box: Box?) {
+            if (box == null) elf = false else thomas(box.left, box.top, box.right, box.bottom)
+        }
+
+        /** Thomas is in the box from [left], [top] to [right], [bottom] on the screen. */
+        fun thomas(left: Int, top: Int, right: Int, bottom: Int) {
+            elf = true
+            elfLeft = left
+            elfTop = top
+            elfRight = right
+            elfBottom = bottom
+        }
+
+        /** Thomas overlaps [b], as `Box.intersects` has it. */
+        fun thomasIn(b: Box): Boolean = elf && elfLeft < b.right && b.left < elfRight && elfTop < b.bottom && b.top < elfBottom
+    }
 
     /**
-     * The windows up for [s] on [g]: each only while something is drawn in it. Flakes fall in the sides and land in the
-     * band; the drift is the band's; Thomas is in every window he overlaps; the lights have theirs, and the sides start
-     * under it. While confetti flies its window, the whole screen below the status bar, is the only one and draws
-     * everything: under it, two windows over one point would keep touches from the app below.
+     * Fills in [s]'s snow from the field [f] (null: none): whether it snows, puffs fly or a drift stands, and in which of
+     * the snow windows on [g] a flake or a puff is now, as far as its painter reaches; the sides start under the lights
+     * while [Scene.lights]. The field's frame starts at the screen's left edge [screenLeft] and the status bar's lower edge.
      */
-    fun up(s: Scene, g: HolidayGeometry.Windows): Set<Win> {
-        if (!s.access || !s.shows) return emptySet()
-        if (s.confetti) return EnumSet.of(Win.CONFETTI)
-        val up = EnumSet.noneOf(Win::class.java)
-        if (s.lights) up += Win.LIGHTS
-        val e = s.elf
-        if (s.flakes || e?.intersects(g.left(s.lights)) == true) up += Win.LEFT
-        if (s.flakes || e?.intersects(g.right(s.lights)) == true) up += Win.RIGHT
-        if (s.flakes || s.puffs || s.drift || e?.intersects(g.ground) == true) up += Win.GROUND
-        return up
+    fun snow(s: Scene, f: SnowField?, g: HolidayGeometry.Windows?, screenLeft: Int) {
+        s.snowing = f != null && (f.falling || f.flakes.isNotEmpty())
+        s.puffs = f != null && f.puffs.isNotEmpty()
+        s.drift = f?.hasDrift == true
+        s.snowLeft = false
+        s.snowRight = false
+        s.snowGround = false
+        if (f == null || g == null) return
+        val left = g.left(s.lights)
+        val right = g.right(s.lights)
+        val ground = g.ground
+        val flakes = f.flakes
+        for (i in flakes.indices) {
+            val fl = flakes[i]
+            if (fl.alpha <= 0f) continue
+            mark(s, screenLeft + fl.x, g.top + fl.y, f.reach(fl), left, right, ground)
+            if (s.snowLeft && s.snowRight && s.snowGround) return
+        }
+        val puffs = f.puffs
+        for (i in puffs.indices) {
+            val p = puffs[i]
+            mark(s, screenLeft + p.x, g.top + p.y, f.reach(p), left, right, ground)
+        }
+    }
+
+    /** Something drawn around ([x], [y]) on the screen as far as [r] is in the windows it overlaps. */
+    private fun mark(s: Scene, x: Float, y: Float, r: Float, left: Box, right: Box, ground: Box) {
+        if (!s.snowLeft && touches(left, x, y, r)) s.snowLeft = true
+        if (!s.snowRight && touches(right, x, y, r)) s.snowRight = true
+        if (!s.snowGround && touches(ground, x, y, r)) s.snowGround = true
+    }
+
+    private fun touches(b: Box, x: Float, y: Float, r: Float) = x + r > b.left && x - r < b.right && y + r > b.top && y - r < b.bottom
+
+    /** The windows up for [s] on [g], in a set of the test's own. */
+    fun up(s: Scene, g: HolidayGeometry.Windows): Set<Win> = up(s, g, EnumSet.noneOf(Win::class.java))
+
+    /**
+     * The windows up for [s] on [g], put in [into] (emptied first; the layer keeps one): each only while something is drawn
+     * in it. Flakes fall in the sides and the band, puffs fly there; the drift is the band's; Thomas is in every window he
+     * overlaps; the lights have theirs, and the sides start under it. While confetti flies its window, the whole screen
+     * below the status bar, is the only one and draws everything: under it, two windows over one point would keep touches
+     * from the app below.
+     */
+    fun up(s: Scene, g: HolidayGeometry.Windows, into: EnumSet<Win>): EnumSet<Win> {
+        into.clear()
+        if (!s.access || !s.shows) return into
+        if (s.confetti) {
+            into.add(Win.CONFETTI)
+            return into
+        }
+        if (s.lights) into.add(Win.LIGHTS)
+        if (s.snowLeft || s.thomasIn(g.left(s.lights))) into.add(Win.LEFT)
+        if (s.snowRight || s.thomasIn(g.right(s.lights))) into.add(Win.RIGHT)
+        if (s.snowGround || s.drift || s.thomasIn(g.ground)) into.add(Win.GROUND)
+        return into
     }
 
     /**
      * Frames a second for [s]: 30 for falling snow, puffs, confetti, a Thomas who is up and about and the lights fading; 8
      * for his nap or the lights twinkling; 2 for a drift alone (it melts); none while nothing moves or nothing shows.
-     * Frames don't wait for a window: Thomas walking off a side is stepped until he is gone.
+     * Frames don't wait for a window: the first flakes are stepped until they reach one, and Thomas walking off a side
+     * until he is gone.
      */
     fun fps(s: Scene): Int = when {
         !s.access || !s.shows -> 0
-        s.confetti || s.flakes || s.puffs || (s.elf != null && !s.elfNapping) || s.lightsFading -> 30
-        s.elf != null || s.lights -> 8
+        s.confetti || s.snowing || s.puffs || (s.elf && !s.elfNapping) || s.lightsFading -> 30
+        s.elf || s.lights -> 8
         s.drift -> 2
         else -> 0
     }
+
+    /**
+     * How often the layer's tick runs at [t], in ms: once a second while effects are wanted and the layer shows (Thomas's
+     * visit and the snow's time end on the second the menu says), and within two minutes of New Year's midnight while the
+     * confetti is on, shown or not, so the tick that sees the year turn is late by a second at most; else once a minute.
+     */
+    fun tickMs(wants: Wants, shows: Boolean, t: LocalDateTime): Long =
+        if ((wants.any && shows) || (wants.confetti && HolidayRules.nearNewYear(t, before = 2, after = 2))) 1_000L else 60_000L
+
+    /**
+     * When the frame after the one at [frame] is due at [rate] a second, in ns, the last one having been due at [due] (0:
+     * none). Frames keep to their own grid, so a frame drawn a refresh early or late doesn't change the rate; one that
+     * fell more than half a period off it (the first, or one after a pause) starts the grid again from itself.
+     */
+    fun nextDue(due: Long, frame: Long, rate: Int): Long {
+        val period = 1_000_000_000L / rate
+        return if (due == 0L || abs(frame - due) > period / 2) frame + period else due + period
+    }
+
+    /**
+     * The delay to ask Choreographer for at [now] (ns) so that the frame comes on the display's refresh nearest to [due],
+     * on a display refreshing [hz] times a second, in whole ms: Choreographer runs a callback on the first refresh after
+     * its delay, so it is asked half a refresh early.
+     */
+    fun askIn(due: Long, now: Long, hz: Float): Long = max(0L, ((due - now - 500_000_000f / hz) / 1_000_000f).toLong())
 
     /**
      * Snow in the bar falls in the strip of [area] while it is switched on, the Holiday item is in that area, the date

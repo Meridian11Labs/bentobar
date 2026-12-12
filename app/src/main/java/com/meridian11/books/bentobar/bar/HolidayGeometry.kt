@@ -46,11 +46,14 @@ internal object HolidayGeometry {
         val top: Int get() = lights.top
         val side: Int get() = left.width()
 
-        /** The left side window; with [underLights] from the lights' lower edge, so the two don't overlap. */
-        fun left(underLights: Boolean): Box = if (underLights) left.copy(top = min(lights.bottom, left.bottom)) else left
+        private val leftUnder = left.copy(top = min(lights.bottom, left.bottom))
+        private val rightUnder = right.copy(top = min(lights.bottom, right.bottom))
+
+        /** The left side window; with [underLights] from the lights' lower edge, so the two don't overlap. Made once. */
+        fun left(underLights: Boolean): Box = if (underLights) leftUnder else left
 
         /** The right side window, as [left] has it. */
-        fun right(underLights: Boolean): Box = if (underLights) right.copy(top = min(lights.bottom, right.bottom)) else right
+        fun right(underLights: Boolean): Box = if (underLights) rightUnder else right
     }
 
     /**
@@ -78,11 +81,15 @@ internal object HolidayGeometry {
      * the status bar's lower edge [top]): as far as he is ever drawn, his hat, a raised arm and a nap's z's
      * (`HolidayPaint.elf` skips him outside it). A window he overlaps draws him.
      */
-    fun thomas(x: Float, feetY: Float, density: Float, screenLeft: Int, top: Int): Box {
+    fun thomas(x: Float, feetY: Float, density: Float, screenLeft: Int, top: Int): Box =
+        thomas(x, feetY, density, screenLeft, top) { l, t, r, b -> Box(l, t, r, b) }
+
+    /** Thomas's box as [thomas] has it, its edges handed to [edges]: the layer's frames take them so, and make no box. */
+    inline fun <T> thomas(x: Float, feetY: Float, density: Float, screenLeft: Int, top: Int, edges: (Int, Int, Int, Int) -> T): T {
         val k = density / 1.5f
         val sx = screenLeft + x
         val sy = top + feetY
-        return Box(floor(sx - 26f * k).toInt(), floor(sy - 66f * k).toInt(), ceil(sx + 26f * k).toInt(), ceil(sy + 6f * k).toInt())
+        return edges(floor(sx - 26f * k).toInt(), floor(sy - 66f * k).toInt(), ceil(sx + 26f * k).toInt(), ceil(sy + 6f * k).toInt())
     }
 
     /**
@@ -104,13 +111,23 @@ internal object HolidayGeometry {
         }
 
     /**
-     * A full-screen app kept the bar: the topmost app window listed lies under the bar ([under], `BarNeighbours`') and no
-     * taskbar is listed. The home screen lies under the bar too, on every desktop, with the taskbar over it; a full-screen
-     * app takes the taskbar away. A list that ends early (a dialog, a floating window on top) has another app window on
-     * top, which is no full-screen app.
+     * The home screen's window as this look shows it, from what an earlier look remembered ([home], null: none): with a
+     * taskbar listed, the lowest listed app window under the bar (the desktop the taskbar stands on), or none; with no
+     * taskbar listed, what was remembered, since only a look with the taskbar tells the home screen from an app. So a
+     * later look with the taskbar and no such window forgets it.
      */
-    fun fullScreenApp(listed: List<WindowFact>, under: Set<BarNeighbours.Under>, screen: Box): Boolean {
-        val top = listed.firstOrNull { it.kind == WindowFact.Kind.APPLICATION } ?: return false
-        return under.any { it.id == top.id } && listed.none { isTaskbar(it, screen) }
+    fun home(listed: List<WindowFact>, under: Set<BarNeighbours.Under>, screen: Box, home: Int?): Int? {
+        if (listed.none { isTaskbar(it, screen) }) return home
+        return listed.lastOrNull { w -> w.kind == WindowFact.Kind.APPLICATION && under.any { it.id == w.id } }?.id
     }
+
+    /**
+     * A full-screen app kept the bar: no taskbar is listed, and an app window listed lies under the bar
+     * (`BarNeighbours.under`) that is not the home screen [home] remembered ([HolidayGeometry.home]). The home screen lies
+     * under the bar on every desktop, alone once the taskbar hides itself; an app's own popup on top of it full screen
+     * leaves the app listed under it, which counts.
+     */
+    fun fullScreenApp(listed: List<WindowFact>, under: Set<BarNeighbours.Under>, screen: Box, home: Int?): Boolean =
+        listed.none { isTaskbar(it, screen) } &&
+            listed.any { w -> w.kind == WindowFact.Kind.APPLICATION && w.id != home && under.any { it.id == w.id } }
 }

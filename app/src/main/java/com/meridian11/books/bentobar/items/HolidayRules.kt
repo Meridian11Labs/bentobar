@@ -1,5 +1,6 @@
 package com.meridian11.books.bentobar.items
 
+import com.meridian11.books.bentobar.data.HolidayChoices
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -85,6 +86,35 @@ object HolidayRules {
     }
 
     private fun up(ms: Long, unit: Long): Int = ((ms + unit - 1) / unit).toInt().coerceAtLeast(1)
+
+    /**
+     * The item's [ItemType.refreshMs] at [t]: its words change only on a whole minute (a day, an hour, a minute), so the
+     * Ticker computes them again on its first tick in each minute, and every second in the last two minutes of the year
+     * and the first of the new one, so the year turns in the bar in the second the confetti bursts. The Ticker computes
+     * an item again once `refreshMs - SLACK_MS` has passed since the last time ([TickRules.due]), asking at each tick:
+     * so the answer is the time since the minute began, and the slack, and a millisecond.
+     */
+    fun refreshMs(t: LocalDateTime): Long =
+        if (nearNewYear(t, before = 2, after = 1)) 1_000L else t.second * 1_000L + t.nano / 1_000_000 + TickRules.SLACK_MS + 1
+
+    /** [t] is in the last [before] minutes of 31 December or the first [after] minutes of 1 January. Reads fields alone. */
+    fun nearNewYear(t: LocalDateTime, before: Int, after: Int): Boolean =
+        (t.monthValue == 12 && t.dayOfMonth == 31 && t.hour == 23 && t.minute >= 60 - before) ||
+            (t.monthValue == 1 && t.dayOfMonth == 1 && t.hour == 0 && t.minute < after)
+
+    /**
+     * Confetti asks for "Display over other apps" only from 26 December to 1 January: before that its midnight is days
+     * away, and a user who keeps the defaults is asked for nothing in the weeks to Christmas. It bursts whenever the
+     * access is given, asked or not.
+     */
+    fun confettiAsks(t: LocalDateTime): Boolean = (t.monthValue == 12 && t.dayOfMonth >= 26) || (t.monthValue == 1 && t.dayOfMonth == 1)
+
+    /**
+     * The choices [c] ask for "Display over other apps" at [t]: snow down the sides, Thomas or the lights, on any date, or
+     * the confetti while [confettiAsks]. Snow in the bar is the strip's own. The menu's access line and the item's ask
+     * go by it.
+     */
+    fun wantsOverlay(c: HolidayChoices.State, t: LocalDateTime): Boolean = c.sides || c.elf || c.lights || (c.confetti && confettiAsks(t))
 
     /** The minutes from [now] to [until] (both elapsed time), rounded up, as the menu says them; null with no end or none left. */
     fun minutesLeft(until: Long?, now: Long): Int? = until?.takeIf { it > now }?.let { up(it - now, MINUTE) }
