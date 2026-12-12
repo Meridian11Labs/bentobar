@@ -149,6 +149,12 @@ class SnowField(val width: Float, val height: Float, val side: Float, val densit
         front = 0f
     }
 
+    /** Debug builds' staged look (`holiday stage drift`): the whole drift at once, every column as tall as it may be. */
+    internal fun fill() {
+        for (i in drift.indices) drift[i] = most[i]
+        hasDrift = true
+    }
+
     /** Moves everything on by [dt] seconds, in slices of at most 0.05 s (see [inSlices]). */
     fun step(dt: Float) = inSlices(dt) { advance(it) }
 

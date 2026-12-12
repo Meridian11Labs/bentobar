@@ -202,4 +202,22 @@ class ElfRulesTest {
         e.step(120f)
         assertTrue(e.x - x <= 46f * 0.5f + 0.01f)
     }
+
+    /** Debug builds stage him asleep: at the nap spot now, the whole nap ahead, then up and round again. */
+    @Test fun napNowNapsAtTheNapSpot() {
+        val e = elf()
+        e.run(3f)
+        e.napNow()
+        assertTrue(e.napping)
+        assertEquals(0.2f * width, e.x, 0.01f)
+        assertEquals(ground, e.y, 0f)
+        // Six seconds, to a frame or two: the pose changes on the frame after the nap's time is up.
+        val napped = e.runUntil { it.pose != Pose.NAP }
+        assertEquals(6f, napped, 0.1f)
+        assertEquals(Pose.STAND, e.pose)
+        // Sent home, he is not put back to sleep.
+        e.goHome()
+        e.napNow()
+        assertFalse(e.napping)
+    }
 }

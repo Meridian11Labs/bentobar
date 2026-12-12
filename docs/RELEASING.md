@@ -239,6 +239,14 @@ learned the hard way" says why. Run it again on every new draft.
   zone is". The week starts on the day Android's regional preferences say. The lid closed, or the bar hidden, for a
   rest's length starts the break count again. `sun stage evening|night|polar|nozone`, `progress stage
   morning|evening|yearend`, `breaks stage early|due`.
+- **Holiday cheer.** In the season (or with `now +…`), with "Display over other apps" allowed: snow down the sides on a
+  Googlebook with the taskbar shown and with it hidden, and the drift on the taskbar's top edge, following it when it
+  comes and goes. Thomas's full round. Nothing drawn while a full-screen app, a panel, the keyboard or the lock screen
+  is up. Touches pass through the snow to an app at the screen's edge, and through its corners where the lights meet
+  the sides. Play Protect quiet after a night with snow on. The frame cost (`dumpsys gfxinfo`, battery) with Heavy snow
+  and Thomas. Taking the access back while snow falls leaves no window and no crash (one log line). The windows are
+  absent from `./bento debug windows`, and `./bento debug holiday-layer` names what is up.
+  `holiday stage barsnow|sides|drift|elf|nap|lights|midnight|noaccess`, `holiday off`.
 
 ## What the tag does
 

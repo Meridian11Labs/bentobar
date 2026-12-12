@@ -99,6 +99,21 @@ class Elf(val screenW: Float, val climbH: Float, val density: Float) {
         dir = if (x < screenW / 2) -1 else 1
     }
 
+    /**
+     * Debug builds' staged look (`holiday stage nap`): asleep at the nap spot now, his whole nap ahead, then up and round
+     * again. Nothing once he has been sent home.
+     */
+    internal fun napNow() {
+        if (leaving || gone) return
+        x = screenW * NAP_SPOT
+        lift = 0f
+        dir = 1
+        facing = 1
+        leg = plan.indexOfFirst { it.act == Pose.NAP }
+        held = 0f
+        pose = Pose.NAP
+    }
+
     /** Moves him on by [dt] seconds, in slices of at most 0.05 s (see [inSlices]). */
     fun step(dt: Float) {
         if (gone) return

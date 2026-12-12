@@ -212,4 +212,18 @@ class SnowRulesTest {
             }
         }
     }
+
+    /** Debug builds stage a full drift: every column as tall as it may be, at once. */
+    @Test fun fillMakesAFullDrift() {
+        val f = field()
+        assertFalse(f.hasDrift)
+        f.fill()
+        assertTrue(f.hasDrift)
+        val most = SnowField.DRIFT_DP * density
+        assertTrue(f.drift.all { it > 0.2f * most && it <= most + 0.001f })
+        assertTrue(f.drift.maxOrNull()!! > 0.9f * most)
+        // It snows on it and it stays; it would melt like any other once the snow stops.
+        f.run(2f)
+        assertTrue(f.hasDrift)
+    }
 }
