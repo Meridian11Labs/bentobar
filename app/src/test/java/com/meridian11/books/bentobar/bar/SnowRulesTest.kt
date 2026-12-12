@@ -81,21 +81,32 @@ class SnowRulesTest {
         f.run(60f)
         assertTrue(f.hasDrift)
         f.falling = false
-        // 0.9 px a second, from 12 dp at most.
-        f.run(12f * density / 0.9f + 1f)
+        // Slowly, as the board has it: a full drift (12 dp) melts in twenty minutes, so ten minutes on some is left.
+        f.run(600f)
+        assertTrue(f.hasDrift)
+        f.run(601f)
         assertFalse(f.hasDrift)
     }
 
-    @Test fun driftMeltsWhenSettleIsOff() {
-        val f = field(SnowField.Amount.HEAVY)
-        f.run(60f)
-        f.settle = false
-        f.run(12f * density / 0.9f + 1f)
-        assertFalse(f.hasDrift)
-        // Still snowing, and nothing settles.
-        assertTrue(f.flakes.isNotEmpty())
-        f.run(30f)
-        assertFalse(f.hasDrift)
+    @Test fun driftGoesQuicklyWhenSettleIsOff() {
+        // Settle switched off: 0.9 px a second at 1.5 px per dp, whether it still snows or not.
+        val quick = 12f * density / (0.9f * density / 1.5f) + 1f
+        for (stillFalling in listOf(true, false)) {
+            val f = field(SnowField.Amount.HEAVY)
+            f.run(60f)
+            assertTrue(f.hasDrift)
+            f.settle = false
+            f.falling = stillFalling
+            // Not at once: halfway, some is left; then gone.
+            f.run(quick / 2)
+            assertTrue(f.hasDrift)
+            f.run(quick / 2)
+            assertFalse(f.hasDrift)
+            // Snow that still falls settles no more.
+            if (stillFalling) assertTrue(f.flakes.isNotEmpty())
+            f.run(30f)
+            assertFalse(f.hasDrift)
+        }
     }
 
     @Test fun groundMovesDropsTheDrift() {
@@ -152,6 +163,8 @@ class SnowRulesTest {
         assertFalse(f.idle)
         f.run(60f)
         assertTrue(f.flakes.isEmpty())
+        assertFalse(f.idle) // the drift is still melting
+        f.run(1200f)
         assertTrue(f.puffs.isEmpty())
         assertFalse(f.hasDrift)
         assertTrue(f.idle)
@@ -170,8 +183,10 @@ class SnowRulesTest {
 
     @Test fun aSlowFrameMeltsAsMuchAsManyQuickOnes() {
         // A drift alone steps at 2 frames a second: it melts at the same pace.
-        val quick = field(SnowField.Amount.HEAVY).apply { run(60f); falling = false; run(2f) }
-        val slow = field(SnowField.Amount.HEAVY).apply { run(60f); falling = false; repeat(4) { step(0.5f) } }
+        val built = field(SnowField.Amount.HEAVY).apply { run(60f) }.drift.max()
+        val quick = field(SnowField.Amount.HEAVY).apply { run(60f); falling = false; settle = false; run(2f) }
+        val slow = field(SnowField.Amount.HEAVY).apply { run(60f); falling = false; settle = false; repeat(4) { step(0.5f) } }
+        assertTrue(quick.drift.max() < built - 1f)
         assertEquals(quick.drift.max(), slow.drift.max(), 0.05f)
     }
 

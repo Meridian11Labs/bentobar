@@ -16,6 +16,8 @@ import kotlin.random.Random
 object ConfettiRules {
     /** Bits in the burst. */
     const val BURST = 220
+    /** The most bits in the air at once: the rain comes only while there are fewer. */
+    const val MOST = 450
     /** Seconds of rain after the burst. */
     const val RAIN_S = 3f
     /** Seconds until the last bit is gone. */
@@ -78,8 +80,8 @@ class Bit internal constructor(
 
 /**
  * Confetti at midnight, from the board's New Year demo: [ConfettiRules.BURST] bits burst downward from the item's
- * place ([originX], [originY]), then three seconds of rain from the top across the [width], and after eight seconds
- * the last is gone ([done]). The frame is the confetti window's, which covers the screen below the status bar, in px;
+ * place ([originX], [originY]), then three seconds of rain from the top across the [width] (while fewer than
+ * [ConfettiRules.MOST] are in the air), and after eight seconds the last is gone ([done]). The frame is the confetti window's, which covers the screen below the status bar, in px;
  * a bit below [height] is gone. The board was drawn for 1.5 px per dp: its sizes and speeds are taken times [density] / 1.5.
  */
 class Confetti(
@@ -91,7 +93,7 @@ class Confetti(
     val density: Float = 1.5f,
 ) {
     private val k = density / 1.5f
-    private val live = ArrayList<Bit>(ConfettiRules.BURST * 4)
+    private val live = ArrayList<Bit>(ConfettiRules.MOST)
     /** The bits in the air. */
     val bits: List<Bit> get() = live
     private var age = 0f
@@ -129,6 +131,7 @@ class Confetti(
             owed += RAIN_RATE * dt
             while (owed >= 1f) {
                 owed -= 1f
+                if (live.size >= ConfettiRules.MOST) continue
                 // A bit of the rain is gone by the eighth second like the rest.
                 val life = min(6f + random.nextFloat() * 2f, ConfettiRules.LASTS_S - age)
                 add(random.nextFloat() * width, -8f * k, (random.nextFloat() - 0.5f) * 60f * k,

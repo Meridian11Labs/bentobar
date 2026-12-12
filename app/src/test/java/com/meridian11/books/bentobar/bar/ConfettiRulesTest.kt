@@ -59,7 +59,8 @@ class ConfettiRulesTest {
     }
 
     @Test fun rainsForThreeSeconds() {
-        val k = Confetti(600f, 0f, 2560f, 1500f, Random(7))
+        // A short window, where bits fall out quickly and the rain has room under its cap.
+        val k = Confetti(600f, 0f, 2560f, 300f, Random(7))
         val seen = HashSet<Bit>(k.bits)
         var lastNew = 0f
         var t = 0f
@@ -70,6 +71,19 @@ class ConfettiRulesTest {
         }
         assertEquals(3f, lastNew, 0.05f)
         assertTrue(seen.size > 220 + 300)
+    }
+
+    @Test fun neverMoreThan450Bits() {
+        for (height in listOf(1500f, 300f)) {
+            val k = Confetti(600f, 0f, 2560f, height, Random(7))
+            var most = 0
+            repeat((8f / frame).roundToInt()) {
+                k.step(frame)
+                most = maxOf(most, k.bits.size)
+            }
+            assertTrue("$most", most <= 450)
+            assertEquals(450, most)
+        }
     }
 
     @Test fun doneAfterEightSeconds() {

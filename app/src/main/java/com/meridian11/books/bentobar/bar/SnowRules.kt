@@ -63,13 +63,13 @@ class Puff internal constructor(x: Float, y: Float, internal var vx: Float, inte
  * The field's frame is the layer's: x from the screen's left edge, y from the status bar's lower edge (the top of the
  * side windows), in px. [width] is the screen's, [height] reaches the screen's bottom (the lowest a ground can be),
  * [side] is a side window's width, [density] px per dp. The board was drawn for 1.5 px per dp, so its lengths and speeds
- * are taken times density / 1.5 ([k]); the drift's own numbers are the spec's (12 dp at most, columns of 4 px, a melt of
- * 0.9 px a second).
+ * are taken times density / 1.5 ([k]); the drift's own numbers are the spec's (12 dp at most, columns of 4 px).
  *
  * Flakes spawn within [side] of either edge, most of them near it (`side * rnd^1.4` in), sway, take a slow wind, fade
  * over the last 36 px before a side window's inner edge and die there. Those that reach the ground pile up in [drift]
- * while it snows and Settle is on; it melts once either stops, falls away in [puffs] when the ground moves ([ground]),
- * and [sweep] clears it from left to right.
+ * while it snows and Settle is on. Once the snow stops it melts slowly, a full drift in twenty minutes as the board has
+ * it; with Settle off it goes in about twenty seconds (0.9 px a second at 1.5 px per dp). It falls away in [puffs] when
+ * the ground moves ([ground]), and [sweep] clears it from left to right.
  */
 class SnowField(val width: Float, val height: Float, val side: Float, val density: Float, val random: Random) {
     /** How much snow: flakes a second, and the most in flight. */
@@ -197,7 +197,12 @@ class SnowField(val width: Float, val height: Float, val side: Float, val densit
                 drift[i + 1] += m
             }
         }
-        if (!builds) for (i in drift.indices) drift[i] = max(0f, drift[i] - MELT * dt)
+        val melt = when {
+            !settle -> QUICK_MELT * k
+            !falling -> DRIFT_DP * density / MELT_S
+            else -> 0f
+        }
+        if (melt > 0f) for (i in drift.indices) drift[i] = max(0f, drift[i] - melt * dt)
 
         if (front >= 0f) {
             val next = front + width * 1.1f * dt
@@ -278,8 +283,10 @@ class SnowField(val width: Float, val height: Float, val side: Float, val densit
         const val COLUMN = 4f
         /** The drift's tallest, in dp. */
         const val DRIFT_DP = 12f
-        /** px a second the drift melts once the snow stops or Settle is off. */
-        const val MELT = 0.9f
+        /** Seconds a full drift takes to melt once the snow stops (with Settle on): twenty minutes. */
+        const val MELT_S = 1200f
+        /** px a second at 1.5 px per dp the drift goes with Settle off. */
+        const val QUICK_MELT = 0.9f
         /** The steepest the drift's top stands, in px a column. */
         const val SLOPE = 1.1f
         /** A column is drawn above this, in px. */
