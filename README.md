@@ -248,8 +248,9 @@ its popup is open, and the picture is never recorded, stored or sent.
 sleigh), the lights and the confetti draw over the edges of other apps, so they need Android's Display over other
 apps access. BentoBar asks for it when you add the item: the settings window turns to the item's options, which start
 with the ask and **Allow**, and its menu leads with the same while the access is missing. Allowing it there switches
-on snow down the sides and Thomas, if nothing was on yet. Only Thomas takes a click or a tap, which makes him turn
-round, jump or shovel; nothing else of the effects does, and they read nothing on the screen. While one is up Android
+on snow down the sides and Thomas, if nothing was on yet. Only Thomas takes a click or a tap, and only while he walks
+or stands: it makes him turn around, jump or shovel. While he is busy, a click on him reaches the app beneath, as it
+does everywhere else; nothing else of the effects takes one, and they read nothing on the screen. While one is up Android
 shows its own silent notification, "BentoBar is displaying over other apps". Snow in the bar needs nothing. Which
 cheers you switch on stays on this device, like the calendar choices.
 
@@ -289,7 +290,7 @@ show the whole system instead.
 | Camera *(optional)* | Mirror, only while its popup is open |
 | Do Not Disturb access *(optional)* | Focus, to turn its own mode on and off |
 | Modify system settings *(optional)* | Brightness's slider |
-| Display over other apps *(optional)* | Holiday cheer's snow down the sides, Thomas and his visitors, the lights and the confetti, which take no touch; asked for when you add the item |
+| Display over other apps *(optional)* | Holiday cheer's snow down the sides, Thomas and his visitors, the lights and the confetti, which take no touch but a click on Thomas while he walks or stands; asked for when you add the item |
 | Modify audio settings | Camera and mic's microphone mute, only when you press it |
 | Internet | Weather and Air quality & UV (Open-Meteo), Flight (AirLabs), US stocks (Finnhub) and Exchange rates (Frankfurter), only after you set them up; nothing else |
 | Notification access *(optional)* | Now playing's title, artist and artwork; BentoBar receives no notifications through this entry |

@@ -3,11 +3,15 @@
 ## 2.5.1 (2026-12-13)
 
 - **Thomas takes a click** (docs/design/2.5/thomas.md, "2.5.1: a click on Thomas"): while he walks or stands on the
-  ground, a click or a tap on him makes him turn round, jump or get his shovel out, in turn (`Visit.poke`, `Poke`;
+  ground, a click or a tap on him makes him turn around, jump or get his shovel out, in turn (`Visit.poke`, `Poke`;
   `Visit.pokeable` says when a click does something: not up a side, mid-jump, during an act or going home). A sixth
-  effects window, "BentoBar Thomas", Thomas's box grown by 8 dp and moved with him, is the one that takes touches;
-  the rule the layer holds is now that no two untouchable windows overlap. The pointer is a hand over him while a
-  click would do something. `./bento debug holiday poke` pokes as a click would.
+  effects window, "BentoBar Thomas", Thomas's box grown by 4 dp and moved with him, is the one that takes touches, and
+  it is up only while a click on him can do something (`pokeable`, or a click's turn or jump under way): busy, he is
+  drawn by the band as in 2.5.0, and a click there reaches the app beneath. The rule the layer holds is now that no two
+  untouchable windows overlap. The pointer is a hand over him while a click would do something. Android lists the
+  window, since it takes touches: `BarService.look` leaves it out by where the layer put it, and a look for it runs
+  only for a window no look has seen yet (`HolidayGeometry.thomasListed`, `thomasEvent`, `forEffects`).
+  `./bento debug holiday poke` pokes as a click would.
 - **The game is hidden** (docs/design/2.5/game.md): Holiday cheer's menu line and the button in its options are gone,
   and no text the app shows names it (`GameHiddenTest`). `game/`, its tests, `strings_game.xml` and the activity (not
   exported) stay as they were, and `holiday_play` is kept, unused, for when it comes back. A debug build's

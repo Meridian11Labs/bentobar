@@ -209,8 +209,9 @@ Where 2.5.0 differs from this file, `acts.md` and `game.md`, one line each.
 
 ## 2.5.1: a click on Thomas
 
-Thomas on the ground takes a click or a tap, and does the next of three things: he **turns round**, he **jumps**, he
-**gets his shovel out**, then round again. As built:
+Thomas walking or standing on the ground takes a click or a tap, and does the next of three things: he **turns
+around**, he **jumps**, he **gets his shovel out**, then around again. While he is busy, a click on him reaches the app
+beneath. As built:
 
 **The rules (`bar/VisitRules.kt`, `bar/ElfRules.kt`, pure; `PokeRulesTest`)**
 
@@ -235,22 +236,33 @@ Thomas on the ground takes a click or a tap, and does the next of three things: 
 
 - A sixth window, **"BentoBar Thomas"** (`Win.THOMAS`), an app overlay through the same window context at 0.8, with
   `FLAG_NOT_FOCUSABLE` and without `FLAG_NOT_TOUCHABLE`: the only one of the layer's that takes a touch.
-- **Where**: his box (`HolidayGeometry.THOMAS`) grown by 8 dp on every side (`THOMAS_MARGIN_DP`), held inside the
+- **Where**: his box (`HolidayGeometry.THOMAS`) grown by 4 dp on every side (`THOMAS_MARGIN_DP`; 8 in the first
+  build, trimmed after the review: his box already holds the "!" and the shovel), held inside the
   screen below the status bar (`thomasWindow`); in a jump it holds the whole jump from his feet on the ground, so it
   doesn't move for it. Moved with `updateViewLayout` only when it moved or changed size by a pixel; never added or
   removed for a frame.
-- **When** (`HolidayLayerRules.thomas`): up while he is drawn on the ground (no lift, not riding, not gone: walking,
-  standing, an act on the ground, sitting, napping, a jump, the ground moving under him) and the layer shows. Up a
-  side, sliding down one or riding he has none, and is drawn as before.
+- **When** (`HolidayLayerRules.thomas`): up only while a click on him can do something and the layer shows: he walks
+  or stands on the ground between the sides' feet (`Visit.pokeable`), or a click's turn or jump is under way
+  (`Elf.tricking`). Busy (an act, sitting, napping, the ground moving, Santa on his way), at a side's foot, up a side,
+  sliding down one or riding he has none, and is drawn as in 2.5.0, by the windows he overlaps (the band, mostly), so
+  a click there reaches the app beneath. The first build kept the window up all the while he was on the ground, so for
+  the length of an act (up to 20 s) a click there did nothing and reached nothing (the review's I1).
 - **Drawn**: once his own window has drawn him (`Scene.ownShown`) he is drawn in it alone, with what the board draws in
   front of him (the ball in the making, the sleigh's team, the acts' clumps and puffs, the confetti: `HolidayPaint.front`),
   and the other windows draw what is behind him and leave his window's place out of the rest (`clipOutRect`), so the
   board's order holds and nothing is drawn twice over one point. Until it has drawn him, the windows he overlaps draw
-  him as before; leaving the ground, his own stays up where it was until the window that has him then has drawn
-  (`HolidayLayerRules.lingers`), so he never blinks out.
+  him as before; handed back to them (busy, or off the ground), his own stays up where it was until each window that
+  has him then has drawn a frame since the hand-back (`HolidayLayerRules.lingers`, `HandBack`: each window counts its
+  frames), so he never blinks out. Coming back into his own, the frame the two both draw him shows him once over
+  himself.
+- **A known look**: his window lies at 0.8 over the band's 0.8, and the band still draws the drift, the snow and what
+  is behind him under it, so about a sixth of the drift or a snowman shows through his body where they meet (in 2.5.0
+  one canvas painted him over them before the window's 0.8). Left as it is in 2.5.1 (the review's M5): the cure would
+  be his window drawing everything in its place and the others leaving that place out.
 - **On top**: a window added while his own is up would lie over it (Android stacks a new window over the older ones of
   its kind) and draw the drift over his boots; his own is put up again over it, and the one it was goes once the new
-  one has drawn him.
+  one has drawn him (it is drawn every frame meanwhile). A window added while the one it was still waits to go puts
+  him on top once it has gone (`restackDue`).
 - **Touches**: no two *untouchable* windows that are up together overlap (Android adds up one app's untouchable windows'
   opacity over a point and drops a touch through them above 0.8); his own may lie over them, since it passes no touch on.
   A click is `PokeGesture`: down and up within the touch slop and before the long-press time, a mouse's primary button
@@ -261,9 +273,14 @@ Thomas on the ground takes a click or a tap, and does the next of three things: 
 - **The window list**: Android lists a window that takes touches, so this one is in the accessibility window list
   (as a system window), and tells of every move it makes. `BarService.look` finds it by where the layer put it lately
   (`HolidayGeometry.thomasListed`: a listed window, no accessibility overlay, with the top edge and width of one of
-  the last 16 places, its foot possibly cut off by the taskbar) and leaves it out of the windows and facts it reads,
-  so it is never taken for a panel over the snow; its events are passed over by id. A move of a window not known yet
-  brings a light look 150 ms later (at most every 2 s after one that found nothing), since his moves would otherwise
-  put every look off.
+  the last 16 places within 2 px, its bottom no lower than that place's; the listed box is the window's own
+  touchable region in its frame) and leaves it out of the windows and facts it reads, so it is never taken for a
+  panel over the snow; its events are passed over by id. A window like his that matched none of his places
+  (`thomasLike`: over one of them, at most twice his window's size) is left out of what the effects judge too
+  (`forEffects`: no panel, no taskbar, no home screen), and makes the look a miss; a list that has no such window yet
+  is no miss, since it lags a little behind an add. Every look keeps the ids it saw. An event of a window no look has
+  seen yet, coming or moving while his is up, brings a light look 150 ms later that finds his (at most every 2 s after
+  a miss), and its moves don't put off a quick look already on its way; any other window's events are as in 2.5.0
+  (`HolidayGeometry.thomasEvent`).
 - **Debug builds**: `./bento debug holiday poke` clicks him and prints `turn`, `jump`, `shovel` or `nothing: <why>`;
   `holiday-layer` prints `thomas=[l,t][r,b]` (or `down`) and `pokeable=`.

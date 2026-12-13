@@ -152,13 +152,16 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     touch but on Thomas's own, no two untouchable ones overlapping, each up only while something is drawn in it, by the
     painter's reach of each flake (`HolidayLayerRules.snow` and `up`): "BentoBar snow left", "… right", "… ground",
     "BentoBar lights", "BentoBar confetti", "BentoBar Thomas"; while one is up Android shows its own silent "displaying
-    over other apps" notification). "BentoBar Thomas" (2.5.1, docs/design/2.5/thomas.md) is up while he is on the
-    ground, his box and 8 dp around it, and draws him alone (with what the board draws in front of him); a click there
-    (`PokeGesture`) makes him turn round, jump or get his shovel out in turn (`Visit.poke`), and since it takes touches
-    Android lists it, so `BarService.look` leaves it out of the window list by where the layer put it
-    (`HolidayGeometry.thomasListed`). One Choreographer callback only while something moves (30, 8 or 2 frames a
-    second on any refresh rate: `nextDue`, `askIn`; a frame fills in one `Scene` and makes nothing), and a tick for the times (once a second only while the
-    effects show or around New Year's midnight, `tickMs`). It follows the layout itself: the item gone, everything ends.
+    over other apps" notification). "BentoBar Thomas" (2.5.1, docs/design/2.5/thomas.md) is up only while a click on
+    him can do something (he walks or stands on the ground, `Visit.pokeable`, or a click's turn or jump is under way),
+    his box and 4 dp around it, and draws him alone (with what the board draws in front of him); a click there
+    (`PokeGesture`) makes him turn around, jump or get his shovel out in turn (`Visit.poke`). Busy (an act, sitting,
+    napping, Santa on his way) he is the band's again, as in 2.5.0, and a click there reaches the app. Since it takes
+    touches Android lists it, so `BarService.look` leaves it out of the window list by where the layer put it
+    (`HolidayGeometry.thomasListed`, and `forEffects` one like it that matched nothing). One Choreographer callback only
+    while something moves (30, 8 or 2 frames a second on any refresh rate: `nextDue`, `askIn`; a frame fills in one
+    `Scene` and makes nothing), and a tick for the times (once a second only while the effects show or around New
+    Year's midnight, `tickMs`). It follows the layout itself: the item gone, everything ends.
     Once per `BarController.check`, and only with a Holiday item, the controller tells it what it found already
     (`holidayLook`: a full-screen app that kept the bar, told from the home screen it remembered while the taskbar was
     listed, `HolidayGeometry.home`; the keyboard's inset, a system panel over the snow's windows, an app against the

@@ -269,17 +269,24 @@ learned the hard way" says why. Run it again on every new draft.
   same; allowing it there switches on snow down the sides and Thomas, while allowing from Setup's row switches nothing
   on. Mirror, Focus, Brightness and Notification icons added without their access turn to their options too.
 - **Holiday cheer 2.5.1: a click on Thomas.** On a Googlebook, with the mouse (and the touchpad) and on the touch
-  screen: a click or a tap on Thomas walking makes him turn round, the next jump, the next get his shovel out (over a
-  deep drift ahead, the shovel act; else three scoops where he stands), then round again; a click mid-jump, mid-act,
-  up a side, sitting or napping does nothing, and so do a drag and a long press on him. The pointer over him is the
-  hand while a click would do something, and the plain one mid-jump or mid-act. A click on the taskbar beside him, and
-  on an app just beside his window, still reaches it, with snow falling; and a click on him never reaches the app under
-  him. The window keeps up with him: no lag or flicker as he walks (taskbar shown and auto-hidden), as he climbs a side
-  and comes down again, as he jumps, and as the band's window comes when the first flake reaches it (he stays in front
-  of the drift). `./bento debug windows` lists "BentoBar Thomas" while he is on the ground and the bar stays as it was
-  (no effect hides for it as if a panel were open); `./bento debug holiday-layer` gives `thomas=` and `pokeable=`;
-  `./bento debug holiday poke` clicks him. TalkBack passes over him. The frame cost while he walks with snow on
-  (`dumpsys gfxinfo`), as before.
+  screen: a click or a tap on Thomas walking or standing makes him turn around, the next jump, the next get his shovel
+  out (over a deep drift ahead, the shovel act; else three scoops where he stands), then around again; a drag and a
+  long press on him do nothing, and so does a click mid-jump. The pointer over him is the hand while a click would do
+  something, and the plain one mid-jump. While he is busy (an act, sitting, napping, Santa on his way), up a side or
+  at a side's foot he has no window of his own: a click on him reaches the app under him, and `holiday-layer` says
+  `thomas=down`. A click on the taskbar beside him, and on an app just beside his window, still reaches it, with snow
+  falling. The window keeps up with him: no lag or flicker as he walks (taskbar shown and auto-hidden), as he climbs a
+  side and comes down again, as he jumps, as he starts an act and ends it (handed to the band and back), and as the
+  band's window comes when the first flake reaches it (he stays in front of the drift). `./bento debug windows` lists
+  "BentoBar Thomas" while he walks and the bar stays as it was (no effect hides for it as if a panel were open);
+  `./bento debug holiday-layer` gives `thomas=` and `pokeable=`; `./bento debug holiday poke` clicks him. Where he
+  walks: a mouse wheel and a two-finger scroll with the pointer resting on his path still scroll the app (between his
+  passes); with the taskbar auto-hidden, the pointer at the bottom edge over him still reveals it, and a swipe up from
+  the bottom edge over him still works; a freeform window's bottom resize edge with him under it still resizes
+  (between his passes). Play Protect and Safety Center quiet (`dumpsys safety_center`) after a night with Thomas
+  visiting "until I send him home" and snow on. The cost while he walks: the frame cost (`dumpsys gfxinfo`), as
+  before, and system_server's CPU (`dumpsys cpuinfo` or `top`) beside a minute without him; TalkBack on, nothing is
+  said as he walks.
 - **Play with Thomas** (hidden since 2.5.1). Neither Holiday cheer's menu nor its options name it or open it. In a
   debug build `./bento debug holiday game` opens it in a window of its own beside the settings window, titled "To the
   sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons show

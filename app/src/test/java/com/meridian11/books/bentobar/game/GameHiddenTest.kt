@@ -42,16 +42,37 @@ class GameHiddenTest {
     }
 
     /**
+     * Nor by another way in: no main code outside `game/` names the game's package or shows one of its texts
+     * (`R.string.game_*`), and nothing in the app, the game's own code included, calls its window's door
+     * (`GameActivity.open`): the debug build's receiver is its only caller.
+     */
+    @Test fun nothingReachesTheGameByAnotherWay() {
+        val outside = SourceScan.sources.filter { !it.place().startsWith("game/") }
+        val pkg = Regex("""\bbentobar\.game\b""")
+        assertEquals(emptyList<String>(), outside.filter { pkg.containsMatchIn(SourceScan.code(it)) }.map { it.place() })
+        assertEquals(emptyList<String>(), outside.filter { "R.string.game_" in SourceScan.code(it) }.map { it.place() })
+        val door = Regex("""GameActivity\s*\.\s*open\s*\(""")
+        assertEquals(emptyList<String>(), SourceScan.sources.filter { door.containsMatchIn(SourceScan.code(it)) }.map { it.place() })
+        // Inside its own class a call needs no name before it: the one bare `open(` there is its declaration.
+        val own = SourceScan.code(SourceScan.sources.single { it.place() == "game/GameActivity.kt" })
+        assertEquals("GameActivity.kt calls its own open(", 1, Regex("""(?<![\w.])open\s*\(""").findAll(own).count())
+    }
+
+    /**
      * About › Privacy, Holiday cheer's paragraph: no word of the game, and of the effects, only Thomas takes a click or a
-     * tap, and they read nothing on the screen.
+     * tap, only while he walks or stands, and while he is busy a click reaches the app beneath; they read nothing on the
+     * screen. "Turn around" in US English, "turn round" in the other Englishes.
      */
     @Test fun privacyNamesNoGameAndSaysWhatTakesAClick() {
         for (folder in FOLDERS) {
             val text = StringFiles.read(listOf("strings_holiday.xml"), folder).strings.getValue("holiday_privacy")
             for (word in listOf("game", "level", "Play with")) assertFalse("$folder: $word in $text", text.contains(word, ignoreCase = true))
             assertTrue(text, "Only Thomas takes a click or a tap" in text)
+            assertTrue(text, "only while he walks or stands" in text)
+            assertTrue(text, "while he is busy" in text && "the app beneath" in text)
             assertTrue(text, "read nothing on the screen" in text)
             assertFalse("the old line: $text", "take no click or touch" in text)
+            assertTrue("$folder: $text", (if (folder == "values") "turn around" else "turn round") in text)
         }
     }
 
