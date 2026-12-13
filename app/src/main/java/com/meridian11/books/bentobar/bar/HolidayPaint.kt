@@ -337,6 +337,11 @@ object HolidayPaint {
                 tilt = 0.32f
                 awake = false
             }
+            // 2.5's acts: drawn standing until the painter learns their poses.
+            else -> {
+                armFront = 0.15f
+                armBack = -0.1f
+            }
         }
         c.translate(0f, -bob + sit)
         val hipY = -9.5f
