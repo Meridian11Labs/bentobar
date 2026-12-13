@@ -190,6 +190,36 @@ class SnowRulesTest {
         assertEquals(quick.drift.max(), slow.drift.max(), 0.05f)
     }
 
+    /** The drift as Thomas's acts see it (2.5's `Drift`): how deep it is at a point, and a stretch of it taken up. */
+    @Test fun driftDepthAndTake() {
+        val f = field()
+        f.fill()
+        val before = f.drift.copyOf()
+        // The depth at x is its column's: 4 px wide, the first from 0.
+        assertEquals(before[0], f.depth(0f), 0f)
+        assertEquals(before[25], f.depth(101.9f), 0f)
+        assertEquals(before[26], f.depth(104f), 0f)
+        // Off the screen, the nearest column's.
+        assertEquals(before[0], f.depth(-30f), 0f)
+        assertEquals(before[before.size - 1], f.depth(width + 30f), 0f)
+
+        // Each column whose middle (i * 4 + 2) lies in [from, to) keeps a share; the rest is taken, and counted.
+        val took = f.take(100f, 122f, 0.15f)
+        var sum = 0f
+        for (i in before.indices) {
+            val inside = i in 25..29 // middles 102 to 118; 122 is the end, left out
+            assertEquals("column $i", if (inside) 0.15f * before[i] else before[i], f.drift[i], 1e-5f)
+            if (inside) sum += 0.85f * before[i]
+        }
+        assertEquals(sum, took, 1e-3f)
+        // Either way round, and nothing past the ends.
+        var again = 0f
+        for (i in 25..29) again += 0.85f * f.drift[i]
+        assertEquals(again, f.take(122f, 100f, 0.15f), 1e-4f)
+        assertEquals(0f, f.take(-50f, -10f, 0f), 0f)
+        assertEquals(0f, f.take(width + 10f, width + 50f, 0f), 0f)
+    }
+
     @Test fun barSnowDriftsDownThroughTheStrip() {
         val d = 2f
         val w = 300f * d
