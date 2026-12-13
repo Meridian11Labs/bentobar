@@ -37,11 +37,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -53,8 +58,6 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
@@ -93,6 +96,7 @@ import com.meridian11.books.bentobar.ui.states
 import com.meridian11.books.bentobar.util.Sym
 import com.meridian11.books.bentobar.util.SymIcon
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.min
 
 /**
@@ -102,10 +106,14 @@ import kotlin.math.min
  * do: at twice the text a window is laid out as one half as wide.
  *
  * Frames run only while [active] (the window resumed and focused) and the round runs; a frame runs the steps due and
- * draws. [onKey] takes the game's keys before a control that has the keyboard does.
+ * draws. The game's keys are the activity's ([GameKeys]), taken before anything in the window sees them.
+ *
+ * The keyboard's focus never leaves the window's content: its root holds it whenever no control does (at the start,
+ * and after a tap took it from a control). A window in touch mode with nothing focused spends the first navigation key
+ * (Space among them) on leaving touch mode and giving a control the focus, and the game would miss that press.
  */
 @Composable
-internal fun GameWindow(session: GameSession, active: Boolean, onKey: (KeyEvent) -> Boolean) {
+internal fun GameWindow(session: GameSession, active: Boolean) {
     SettingsTheme {
         val context = LocalContext.current
         val still = Motion.scale(context) == 0f
@@ -134,7 +142,11 @@ internal fun GameWindow(session: GameSession, active: Boolean, onKey: (KeyEvent)
             session.forgetConfirm()
         }
         BackHandler(enabled = session.picker) { session.showLevels(false) }
-        BoxWithConstraints(Modifier.fillMaxSize().background(Bento.colors.chrome).onPreviewKeyEvent(onKey).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val holder = remember { FocusRequester() }
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(Unit) { holder.requestFocus() }
+        val keepsFocus = Modifier.focusRequester(holder).onFocusChanged { if (!it.hasFocus) scope.launch { holder.requestFocus() } }.focusTarget()
+        BoxWithConstraints(Modifier.fillMaxSize().background(Bento.colors.chrome).then(keepsFocus).windowInsetsPadding(WindowInsets.safeDrawing)) {
             val wide = maxWidth.value / LocalDensity.current.fontScale.coerceAtLeast(1f)
             Column(Modifier.fillMaxSize()) {
                 Header(session, wide)
