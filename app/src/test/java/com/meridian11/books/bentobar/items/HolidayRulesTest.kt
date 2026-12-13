@@ -185,25 +185,39 @@ class HolidayRulesTest {
     }
 
     /**
-     * Confetti is on from the start, so it asks for "Display over other apps" only when New Year's Eve is near: from
-     * 26 December to 1 January. The effects a person switches on ask at once, whatever the date.
+     * Holiday cheer's own Allow was pressed (`asked`) and the access is found given with every effect off: Snow down the
+     * sides and Thomas come on, once, so that something shows. Confetti, on by default, doesn't count as an effect on.
      */
-    @Test fun confettiAsksForTheAccessOnlyFromTheTwentySixthToNewYearsDay() {
-        assertFalse(HolidayRules.confettiAsks(at("2026-12-01T00:00")))
-        assertFalse(HolidayRules.confettiAsks(at("2026-12-25T23:59:59.999")))
-        assertTrue(HolidayRules.confettiAsks(at("2026-12-26T00:00")))
-        assertTrue(HolidayRules.confettiAsks(at("2026-12-31T23:59:59")))
-        assertTrue(HolidayRules.confettiAsks(at("2027-01-01T23:59:59")))
-        assertFalse(HolidayRules.confettiAsks(at("2027-01-02T00:00")))
-        assertFalse(HolidayRules.confettiAsks(at("2027-07-04T12:00")))
+    @Test fun afterAllowSwitchesSidesAndThomasOnce() {
+        val asked = HolidayChoices.State(asked = true)
+        assertTrue("confetti is on by default", asked.confetti)
+        val after = HolidayRules.afterAllow(asked, granted = true)
+        assertEquals(asked.copy(sides = true, elf = true, asked = false), after)
+        assertEquals("once: the press is spent", after, HolidayRules.afterAllow(after, granted = true))
+        // Switched off again later, they stay off.
+        val off = after.copy(sides = false, elf = false)
+        assertEquals(off, HolidayRules.afterAllow(off, granted = true))
+    }
 
-        val defaults = HolidayChoices.State()
-        assertTrue("confetti stays on by default", defaults.confetti)
-        assertFalse("a new item in December asks nothing yet", HolidayRules.wantsOverlay(defaults, at("2026-12-12T10:00")))
-        assertTrue(HolidayRules.wantsOverlay(defaults, at("2026-12-28T10:00")))
-        assertFalse(HolidayRules.wantsOverlay(defaults.copy(confetti = false), at("2026-12-28T10:00")))
-        for (on in listOf(defaults.copy(sides = true), defaults.copy(elf = true), defaults.copy(lights = true)))
-            assertTrue("$on asks at once", HolidayRules.wantsOverlay(on, at("2026-12-12T10:00")))
-        assertFalse("snow in the bar is the strip's own", HolidayRules.wantsOverlay(defaults.copy(confetti = false, barSnow = true), at("2026-12-28T10:00")))
+    /** With any effect on already (snow in the bar, the sides, Thomas, the lights), the press is only spent. */
+    @Test fun afterAllowWithSomethingOnOnlyClearsAsked() {
+        val asked = HolidayChoices.State(asked = true)
+        for (on in listOf(asked.copy(barSnow = true), asked.copy(sides = true), asked.copy(elf = true), asked.copy(lights = true)))
+            assertEquals("$on", on.copy(asked = false), HolidayRules.afterAllow(on, granted = true))
+    }
+
+    /** Given from Setup's row or Android's settings, with no press of Holiday cheer's own Allow: nothing comes on. */
+    @Test fun afterAllowWithoutAskedChangesNothing() {
+        val plain = HolidayChoices.State()
+        assertEquals(plain, HolidayRules.afterAllow(plain, granted = true))
+        val some = plain.copy(lights = true, deer = false)
+        assertEquals(some, HolidayRules.afterAllow(some, granted = true))
+    }
+
+    /** Pressed but not given (yet): the press waits for the access, and nothing comes on. */
+    @Test fun afterAllowNotGrantedChangesNothing() {
+        val asked = HolidayChoices.State(asked = true)
+        assertEquals(asked, HolidayRules.afterAllow(asked, granted = false))
+        assertEquals(asked.copy(lights = true), HolidayRules.afterAllow(asked.copy(lights = true), granted = false))
     }
 }

@@ -44,14 +44,16 @@ import com.meridian11.books.bentobar.data.Position
 import com.meridian11.books.bentobar.data.Section
 import com.meridian11.books.bentobar.data.Store
 import com.meridian11.books.bentobar.data.fresh
+import com.meridian11.books.bentobar.items.Access
 import com.meridian11.books.bentobar.items.Env
-import com.meridian11.books.bentobar.items.ItemGroup
 import com.meridian11.books.bentobar.items.HolidayItem
+import com.meridian11.books.bentobar.items.ItemGroup
 import com.meridian11.books.bentobar.items.Items
 import com.meridian11.books.bentobar.ui.BarPage
 import com.meridian11.books.bentobar.ui.LocalLibraryClock
 import com.meridian11.books.bentobar.ui.LocalWindowLayout
 import com.meridian11.books.bentobar.ui.SettingsTheme
+import com.meridian11.books.bentobar.ui.Setup
 import com.meridian11.books.bentobar.ui.Undo
 import com.meridian11.books.bentobar.ui.windowLayout
 import com.meridian11.books.bentobar.util.Now
@@ -215,6 +217,13 @@ class BarLibraryTest {
     }
 
     @Test fun aTypeOfWhichABarHasOneSaysInYourBarWhereItsPlusWas() {
+        // Given "Display over other apps": without it the panel would turn to the new item's options (HolidayAskTest).
+        val setup = Setup.state.value
+        Setup.state.value = setup.copy(access = setup.access + Access.OVERLAY)
+        try { addedOnce() } finally { Setup.state.value = setup }
+    }
+
+    private fun addedOnce() {
         page(null, *bar, now = DECEMBER)
         tag("type:holiday").performScrollTo().assertExists()
         rule.onNode(hasText(str(R.string.library_in_bar)) and within("type:holiday")).assertDoesNotExist()

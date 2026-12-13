@@ -259,8 +259,12 @@ private fun TypeRow(shelf: Shelf, cfg: BarConfig, added: ItemConfig?, edit: BarE
         // One per bar, and it has one: what the + would say is said in its place.
         if (!shelf.addable) Text(stringResource(R.string.library_in_bar), Modifier.padding(end = Space.s).testTag("in-bar:${type.type}"),
             style = Bento.type.help, color = c.ink3, maxLines = lines())
-        else BentoIconButton(Sym.ADD, if (to != null) stringResource(R.string.library_add_to, shelf.name, to) else stringResource(R.string.library_add, shelf.name),
-            { edit.add(type) }, Modifier.focusRequester(plus).testTag("add:${type.type}"))
+        else {
+            // Whether the keyboard is on the +: where the panel turns to the new item, it follows it to its row.
+            var focused by remember { mutableStateOf(false) }
+            BentoIconButton(Sym.ADD, if (to != null) stringResource(R.string.library_add_to, shelf.name, to) else stringResource(R.string.library_add, shelf.name),
+                { edit.add(type, focused) }, Modifier.focusRequester(plus).onFocusChanged { focused = it.isFocused }.testTag("add:${type.type}"))
+        }
     }
 }
 

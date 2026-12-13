@@ -55,7 +55,8 @@ class HolidayChoicesTest {
 
     @Test fun roundTripsEveryField() {
         val chosen = State(barSnow = true, sides = true, amount = Amount.HEAVY, settle = false, snowFor = SnowFor.ALWAYS, elf = true,
-            elfFor = ElfFor.ALWAYS, lights = true, lightColors = Lights.MINT, confetti = false)
+            elfFor = ElfFor.ALWAYS, deer = false, shovel = false, snowman = false, lights = true, lightColors = Lights.MINT, confetti = false,
+            asked = true)
         HolidayChoices.update { chosen }
         HolidayChoices.init(dir)
         assertEquals(chosen, HolidayChoices.state.value)
@@ -68,6 +69,33 @@ class HolidayChoicesTest {
         HolidayChoices.update { chosen }
         val text = file.readText()
         for (id in listOf("\"heavy\"", "\"always\"", "\"mint\"")) assertTrue("$id in $text", id in text)
+    }
+
+    /** Thomas's three tricks are on from the start (they only act while he visits, which is off); the ask is not pressed. */
+    @Test fun newSwitchesDefaultOn() {
+        val s = HolidayChoices.state.value
+        assertTrue(s.deer)
+        assertTrue(s.shovel)
+        assertTrue(s.snowman)
+        assertFalse("Holiday cheer's Allow not pressed", s.asked)
+        // Each is written and read on its own.
+        for (one in listOf(State(deer = false), State(shovel = false), State(snowman = false), State(asked = true))) {
+            HolidayChoices.update { one }
+            HolidayChoices.init(dir)
+            assertEquals(one, HolidayChoices.state.value)
+        }
+    }
+
+    /** A file 2.4 wrote has none of 2.5's choices: they read as their defaults, and everything it has as it was. */
+    @Test fun oldFileReadsWithDefaults() {
+        file.writeText("""{"barSnow":true,"sides":false,"amount":"light","settle":false,"snowFor":"1h","elf":true,"elfFor":"always",""" +
+            """"lights":true,"lightColors":"warm","confetti":false}""")
+        HolidayChoices.init(dir)
+        assertEquals(State(barSnow = true, sides = false, amount = Amount.LIGHT, settle = false, snowFor = SnowFor.HOUR, elf = true,
+            elfFor = ElfFor.ALWAYS, lights = true, lightColors = Lights.WARM, confetti = false), HolidayChoices.state.value)
+        val s = HolidayChoices.state.value
+        assertTrue(s.deer && s.shovel && s.snowman)
+        assertFalse(s.asked)
     }
 
     @Test fun unknownIdsReadAsDefaults() {

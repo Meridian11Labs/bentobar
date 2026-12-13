@@ -336,15 +336,27 @@ internal class BarEdit(private val res: Resources, side: MutableState<PanelSide>
 
     /**
      * The + on a type: a fresh item of it, in the area in use or the one "Add to" names, under the line if the type
-     * comes waiting on its rule. The bar's list goes to the new row; the keyboard stays on the +.
+     * comes waiting on its rule. The bar's list goes to the new row; the keyboard stays on the +. A type that can't work
+     * without an access Android has not given now ([turnsToOptions]) has its new item selected instead, the panel on
+     * its options, which ask for it first; the keyboard, if it was on the + ([focus]), goes to the new row.
      */
-    fun add(type: ItemType) {
+    fun add(type: ItemType, focus: Boolean = false) {
         said = null
         val before = Store.config.value
         if (!before.offers(type)) return
         val id = Store.addFresh(type, target())
-        if (Undo.note(before, added = id)) moved(id, focus = false)
+        if (!Undo.note(before, added = id)) return
+        val turns = turnsToOptions(type)
+        moved(id, focus = turns && focus)
+        if (turns) select(id)
     }
+
+    /**
+     * Added in this window, [type] goes straight to its options: it needs an access ([ItemType.needs]) that Android has
+     * not given now (Holiday cheer's "Display over other apps"). Only the library's + and a drop from it ask this: an item
+     * a pasted layout, a restore or the debug hook brings turns nothing.
+     */
+    private fun turnsToOptions(type: ItemType) = type.needs.any { it !in Setup.state.value.access }
 
     fun always(id: String) = change(id) { it.show(id) }
 
@@ -395,6 +407,8 @@ internal class BarEdit(private val res: Resources, side: MutableState<PanelSide>
             if (c.from != From.BAR) landed = c.id
             val changed = Undo.change(added = c.id.takeIf { c.from != From.BAR }) { it.dropped(c, drop) }
             if (changed) moved(c.id, focus = false)
+            // A type from the library, as its + would have it.
+            if (changed && c.from != From.BAR && Items.of(c.type)?.let(::turnsToOptions) == true) select(c.id)
             changed
         }
         Drop.Off -> {
