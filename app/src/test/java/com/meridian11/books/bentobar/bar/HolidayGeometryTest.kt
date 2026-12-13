@@ -219,4 +219,68 @@ class HolidayGeometryTest {
         assertFalse(fullScreenApp(setOf(5), strip, taskbar, bar, floating, home, home = 5))
         assertFalse(fullScreenApp(setOf(5), strip, taskbar, bar, floating, home))
     }
+
+    // ---- 2.5.1: Thomas's own window, which takes a click
+
+    /** Thomas's box ([thomasIsBoxedAroundHisFeet]) grown by 8 dp on every side: a click that just misses him is his. */
+    @Test fun thomasWindowIsHisBoxGrownBy8dp() {
+        fun own(x: Float, feetY: Float, density: Float, inside: Box = screen, up: Float = 0f) =
+            HolidayGeometry.thomasWindow(x, feetY, up, density, 0, 54, inside) { l, t, r, b -> Box(l, t, r, b) }
+        // 12 px at 1.5 px per dp, 24 at 3.
+        assertEquals(Box(1164 - 12, 54 + 1462 - 70 - 12, 1236 + 12, 54 + 1462 + 6 + 12), own(1200f, 1462f, 1.5f))
+        assertEquals(Box(1128 - 24, 54 + 1462 - 140 - 24, 1272 + 24, 54 + 1462 + 12 + 24), own(1200f, 1462f, 3f))
+        // A jump's whole height above his hat, from his feet on the ground.
+        assertEquals(Box(1152, 54 + 1462 - 70 - 22 - 12, 1248, 54 + 1462 + 18), own(1200f, 1462f, 1.5f, up = 22f))
+    }
+
+    /** Held inside the screen below the status bar: at the left edge, the right edge and the bottom, and off it, none. */
+    @Test fun thomasWindowIsHeldInsideTheScreen() {
+        val inside = g.confetti
+        fun own(x: Float, feetY: Float) = HolidayGeometry.thomasWindow(x, feetY, 0f, density, 0, g.top, inside) { l, t, r, b -> Box(l, t, r, b) }
+        // Walking in from the left, 24 px off it.
+        assertEquals(Box(0, 54 + 1462 - 82, -24 + 36 + 12, 54 + 1462 + 18), own(-24f, 1462f))
+        // At the right side's foot.
+        assertEquals(Box(2547 - 48, 54 + 1462 - 82, 2560, 54 + 1462 + 18), own(2547f, 1462f))
+        // With no taskbar the ground is the screen's bottom: the margin below his feet is cut off.
+        assertEquals(1600, own(1200f, 1600f - 54f).bottom)
+        // All of him (and his margin) off the screen: no room at all.
+        val off = own(-70f, 1462f)
+        assertTrue("$off", off.width() <= 0)
+        val farRight = own(2660f, 1462f)
+        assertTrue("$farRight", farRight.width() <= 0)
+        // Never above the status bar.
+        assertEquals(54, own(1200f, 20f).top)
+    }
+
+    /**
+     * Android lists a window that takes touches, so Thomas's own is in the window list (the effects' others are not), and
+     * `BarService` must tell it from a panel. It is a listed window inside one of the places it was put at lately, with
+     * that place's top edge and width: a taskbar over its foot cuts the listed box's bottom off.
+     */
+    @Test fun thomasWindowIsFoundInTheListByWhereItWasPut() {
+        val placed = listOf(Box(1152, 1434, 1248, 1534), Box(1150, 1434, 1246, 1534), Box(1148, 1434, 1244, 1534))
+        fun listed(vararg w: WindowFact, known: Set<Int> = emptySet()) =
+            HolidayGeometry.thomasListed(listOf(bar, strip, taskbar, home) + w, placed, known)
+        assertEquals("where it was put last", setOf(40), listed(WindowFact(40, WindowFact.Kind.SYSTEM, Box(1152, 1434, 1248, 1534))))
+        assertEquals("the taskbar over its foot", setOf(40), listed(WindowFact(40, WindowFact.Kind.SYSTEM, Box(1152, 1434, 1248, 1516))))
+        assertEquals("a frame or two behind", setOf(40), listed(WindowFact(40, WindowFact.Kind.SYSTEM, Box(1148, 1434, 1244, 1534))))
+        assertEquals("listed as an app's window", setOf(41), listed(WindowFact(41, WindowFact.Kind.APPLICATION, Box(1149, 1435, 1245, 1534))))
+        assertEquals("nothing of it listed", emptySet<Int>(), listed())
+        assertEquals("a panel elsewhere is none", emptySet<Int>(), listed(WindowFact(42, WindowFact.Kind.SYSTEM, Box(1960, 54, 2524, 993))))
+        assertEquals("a window around it is none", emptySet<Int>(), listed(WindowFact(43, WindowFact.Kind.SYSTEM, Box(1100, 1400, 1300, 1534))))
+        assertEquals("one far from where it was put is none", emptySet<Int>(),
+            listed(WindowFact(44, WindowFact.Kind.SYSTEM, Box(1100, 1434, 1196, 1534))))
+        assertEquals("an accessibility overlay of BentoBar's (the strip) is none", emptySet<Int>(),
+            listed(WindowFact(45, WindowFact.Kind.OVERLAY, Box(1152, 1434, 1248, 1534))))
+        // Found once, it is known by its id while it is listed, wherever the list has it.
+        assertEquals(setOf(40), listed(WindowFact(40, WindowFact.Kind.SYSTEM, Box(900, 1434, 996, 1534)), known = setOf(40)))
+        // Put up again over a window added after it: the old one and the new one, for a moment.
+        assertEquals(setOf(40, 46), listed(WindowFact(40, WindowFact.Kind.SYSTEM, Box(1148, 1434, 1244, 1534)),
+            WindowFact(46, WindowFact.Kind.SYSTEM, Box(1152, 1434, 1248, 1534)), known = setOf(40)))
+        // Gone from the list: forgotten.
+        assertEquals(setOf(46), listed(WindowFact(46, WindowFact.Kind.SYSTEM, Box(1152, 1434, 1248, 1534)), known = setOf(40)))
+        // Not put anywhere lately and none known (its window down a while): nothing is taken for it.
+        assertEquals(emptySet<Int>(), HolidayGeometry.thomasListed(listOf(WindowFact(40, WindowFact.Kind.SYSTEM, Box(1152, 1434, 1248, 1534))),
+            emptyList(), emptySet()))
+    }
 }

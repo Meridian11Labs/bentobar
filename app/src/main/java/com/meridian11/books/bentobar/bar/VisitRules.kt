@@ -11,6 +11,9 @@ import kotlin.random.Random
 /** One of Thomas's acts (docs/design/2.5/acts.md): one at a time, beside his round. */
 enum class Act { DEER, SHOVEL, SNOWMAN, SANTA }
 
+/** What a click on Thomas made him do (2.5.1), in the order the clicks of a visit take: turn round, jump, shovel. */
+enum class Poke { TURN, JUMP, SHOVEL }
+
 /** Which of his tricks the Holiday item's options leave on. Santa always comes: every visit ends with him. */
 data class Tricks(val deer: Boolean = true, val shovel: Boolean = true, val snowman: Boolean = true)
 
@@ -47,6 +50,9 @@ class Clump internal constructor(x: Float, y: Float, internal var vx: Float, int
  *
  * **Santa ends every visit** ([goHome]), and any act kindly: the reindeer turns back, the shovel goes, a snowman stays as
  * built. The visit is [gone] once the sleigh has left with Thomas and nobody else is about.
+ *
+ * **A click on him** (2.5.1, [poke]) turns him round, makes him jump, or gets his shovel out, in turn; only while he is
+ * [pokeable]: on the ground as an act may start there, no act on, not mid-jump, Santa not coming.
  *
  * **The snowman** outlives the visit. While the visit lasts it steps it (melting while no snow falls, [snowFalling]);
  * once it is [gone] the layer keeps it and steps it itself, melting. One still standing from an earlier visit is handed
@@ -139,6 +145,12 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
     private var took = false
     private var threw = false
     private var load = 0f
+    /** A click's shovel with no deep stretch ahead: [POKE_SCOOPS] scoops where he stands, none of them a step. */
+    private var here = false
+    private var scoops = 0
+
+    /** What the next click does; the rotation is the visit's, kept from click to click. */
+    private var nextPoke = Poke.TURN
 
     // The snowman's act: its spot, the way to the middle, and how far each part of the work has got.
     private var spot = 0f
@@ -203,7 +215,8 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
                 play(dt)
             } else {
                 if (e.follow(dt)) thinkShovel()
-                if (act == null) mayStart()
+                // A click's jump or turn first: no act starts mid-air or mid-turn.
+                if (act == null && !e.tricking) mayStart()
             }
             e.settle()
         }
@@ -227,6 +240,59 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
             if (sm.gone) snowman = null
         }
         bits(dt)
+    }
+
+    // ---- A click on him (2.5.1) -------------------------------------------------------------------------------------------
+
+    /**
+     * A click does something now: not going home and not gone, no act on, on the ground as an act may start there
+     * ([onGround]: not up a side, the ground settled, his round walking or standing, between the sides' feet), and not
+     * mid-jump. Clicks during a jump, an act, a climb, a slide, a sit or a nap do nothing.
+     */
+    val pokeable: Boolean get() = !elf.gone && !leaving && act == null && !elf.jumping && onGround()
+
+    /** Why a click does nothing now, in a few words for a debug build's hook; null: it does something ([pokeable]). */
+    val whyNot: String?
+        get() {
+            if (pokeable) return null
+            val e = elf
+            return when {
+                e.gone -> "gone"
+                leaving -> "going home"
+                act != null -> "busy (${act?.name?.lowercase()})"
+                e.jumping -> "mid-jump"
+                e.lift > 0f -> "up a side"
+                e.groundMoving -> "the ground moves"
+                e.doing != Elf.Pose.WALK && e.doing != Elf.Pose.STAND -> e.doing.name.lowercase()
+                else -> "at the edge"
+            }
+        }
+
+    /**
+     * A click on him: while [pokeable], the next of [Poke.TURN], [Poke.JUMP] and [Poke.SHOVEL] in turn (the first of a
+     * visit turns him), the shovel passed over while its trick is switched off; what he did, or null and nothing changes.
+     *
+     * - TURN: he turns round where he is and walks the other way ([Elf.turnRound]).
+     * - JUMP: a jump where he stands; his round waits for it and goes on as it was ([Elf.jump]).
+     * - SHOVEL: the shovel act toward where he faces over a deep stretch there ([stretch]), or else a short one where he
+     *   stands: the shovel out, [POKE_SCOOPS] scoops in place, each flicking a clump of the act's least size and taking
+     *   what drift is there (maybe none), and the shovel away. Either counts for the act's own clock ([shovelDue]).
+     */
+    fun poke(): Poke? {
+        if (!pokeable) return null
+        val p = if (nextPoke == Poke.SHOVEL && !tricks.shovel) Poke.TURN else nextPoke
+        val e = elf
+        when (p) {
+            Poke.TURN -> e.turnRound()
+            Poke.JUMP -> e.jump()
+            Poke.SHOVEL -> if (stretch(e.x, if (e.facing > 0) screenW else 0f)) startShovel() else startShovelHere()
+        }
+        nextPoke = when (p) {
+            Poke.TURN -> Poke.JUMP
+            Poke.JUMP -> Poke.SHOVEL
+            Poke.SHOVEL -> Poke.TURN
+        }
+        return p
     }
 
     // ---- When an act may start -----------------------------------------------------------------------------------------
@@ -404,8 +470,20 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
         took = false
         threw = false
         load = 0f
+        here = false
         act = Act.SHOVEL
         phase(Phase.GO)
+    }
+
+    /** A click's shovel with no deep stretch ahead: out where he stands, facing as he does. */
+    private fun startShovelHere() {
+        val e = elf
+        startShovel()
+        here = true
+        scoops = 0
+        way = e.facing
+        e.dig(way, SHOVEL_REST_AT, 0f, 0f)
+        phase(Phase.OUT)
     }
 
     private fun shovelAct(dt: Float) {
@@ -429,9 +507,11 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
             }
             Phase.SCOOP -> {
                 val p = min(1f, pt / SCOOP_S)
-                if (p < PUSH_END) e.shuffle(x0 + way * SCOOP * k * ease(p / PUSH_END), Elf.PUSH_PACE, dt)
+                // In place (a click's), no step: the blade skims the ground where it is, 20 to 26 px ahead of his feet.
+                if (p < PUSH_END && !here) e.shuffle(x0 + way * SCOOP * k * ease(p / PUSH_END), Elf.PUSH_PACE, dt)
                 if (p >= TAKE_AT && !took) {
-                    load = takeUp(x0 + way * BLADE_NEAR * k, x0 + way * (SCOOP + BLADE_FAR) * k, SCOOP_LEAVES)
+                    val far = if (here) BLADE_FAR else SCOOP + BLADE_FAR
+                    load = takeUp(x0 + way * BLADE_NEAR * k, x0 + way * far * k, SCOOP_LEAVES)
                     took = true
                 }
                 if (p >= FLICK_AT && !threw) {
@@ -443,7 +523,8 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
                     val front = e.x + way * BLADE_FAR * k
                     val past = if (way > 0) front >= stretchEnd else front <= stretchEnd
                     val wall = if (way < 0) e.x - SCOOP * k < edge else e.x + SCOOP * k > screenW - edge
-                    if (past || wall) {
+                    if (here) scoops++
+                    if (if (here) scoops >= POKE_SCOOPS else past || wall) {
                         phase(Phase.AWAY)
                     } else {
                         pt = 0f
@@ -466,6 +547,7 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
     private fun endShovel() {
         elf.putShovelAway()
         shovelDue = elf.t + SHOVEL_REST
+        here = false
         done()
     }
 
@@ -484,12 +566,15 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
         return took
     }
 
-    /** The scoop on the blade as a ball's radius, in the board's px: its load counted in the board's px and columns. */
-    private fun scoopBall() = min(SCOOP_BALL_MOST, SCOOP_BALL + SCOOP_BALL_GROWS * sqrt(load / (k * k)))
+    /**
+     * The scoop on the blade as a ball's radius, in the board's px: its load counted in the board's px and columns; a
+     * click's scoop in place is always the least.
+     */
+    private fun scoopBall() = if (here) SCOOP_BALL else min(SCOOP_BALL_MOST, SCOOP_BALL + SCOOP_BALL_GROWS * sqrt(load / (k * k)))
 
-    /** The scoop leaves the blade backward over his shoulder, and falls apart at the top of its arc. */
+    /** The scoop leaves the blade backward over his shoulder, and falls apart at the top of its arc; one in place always. */
     private fun flick() {
-        if (load < k * k) return
+        if (!here && load < k * k) return
         val e = elf
         val s = e.shovel
         s.pose(FLICK_AT)
@@ -790,6 +875,8 @@ class Visit(val screenW: Float, val climbH: Float, val side: Float, val density:
         const val BURST = 6
         /** The shovel keeps this far off a snowman's base. */
         const val CLEAR = 8f
+        /** A click's shovel with no deep stretch ahead: this many scoops where he stands. */
+        const val POKE_SCOOPS = 3
 
         const val SNOWMAN_FIRST_FROM = 180f
         const val SNOWMAN_FIRST_TO = 360f

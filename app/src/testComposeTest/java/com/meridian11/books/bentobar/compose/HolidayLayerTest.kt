@@ -3,6 +3,10 @@ package com.meridian11.books.bentobar.compose
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -45,8 +49,9 @@ import kotlin.math.roundToInt
 /**
  * The holiday layer on Android's window manager (`HolidayLayer`): which windows it adds and takes away as it is told what
  * the bar found, as the choices, the access and the layout change, and when it stops. Every window it puts up is an app
- * overlay that takes no touch and no focus, at 0.8, exactly sized and named; none is up with nothing in it, none without
- * "Display over other apps", none once the Holiday item is gone or the layer has stopped. The date is a December one.
+ * overlay that takes no focus, at 0.8, exactly sized and named, and takes no touch but Thomas's own (2.5.1), which takes a
+ * click on him; none is up with nothing in it, none without "Display over other apps", none once the Holiday item is gone
+ * or the layer has stopped. The date is a December one.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -98,11 +103,13 @@ class HolidayLayerTest {
         idle()
     }
 
-    /** As Android must have every one of the layer's windows. */
+    /** As Android must have every one of the layer's windows: Thomas's own alone takes a touch. */
     private fun assertOverlay(v: View) {
         val p = params(v)
         assertEquals(TYPE_APPLICATION_OVERLAY, p.type)
-        assertTrue("${p.title}: takes no touch", p.flags and FLAG_NOT_TOUCHABLE != 0)
+        if (p.title == THOMAS) assertTrue("${p.title}: takes a click", p.flags and FLAG_NOT_TOUCHABLE == 0)
+        else assertTrue("${p.title}: takes no touch", p.flags and FLAG_NOT_TOUCHABLE != 0)
+        assertEquals("${p.title}: nothing for a screen reader", View.IMPORTANT_FOR_ACCESSIBILITY_NO, v.importantForAccessibility)
         assertTrue("${p.title}: takes no focus", p.flags and FLAG_NOT_FOCUSABLE != 0)
         assertEquals(0.8f, p.alpha, 0f)
         assertTrue("${p.title}: an exact width, ${p.width}", p.width > 0)
@@ -120,16 +127,19 @@ class HolidayLayerTest {
         assertEquals("28 dp", (28 * app.resources.displayMetrics.density).roundToInt(), p.height)
     }
 
-    @Test fun thomasWalksInTheBandAndTheConfettiIsAlone() {
+    @Test fun thomasWalksInHisOwnWindowAndTheConfettiIsAlone() {
         HolidayChoices.update { it.copy(elf = true, lights = true) }
         look()
-        assertEquals(setOf("BentoBar snow ground", "BentoBar lights"), titles())
+        assertEquals(setOf(THOMAS, "BentoBar lights"), titles())
         windows().forEach(::assertOverlay)
-        // Midnight (staged): the confetti's window is the only one while it flies.
+        // Midnight (staged): the confetti's window is the only untouchable one while it flies, and his own lies over it.
         HolidayRun.stage("midnight")
         idle()
-        assertEquals(setOf("BentoBar confetti"), titles())
+        assertEquals(setOf("BentoBar confetti", THOMAS), titles())
         windows().forEach(::assertOverlay)
+        idle(100)
+        assertEquals("his own on top", THOMAS, params(windows().last()).title.toString())
+        assertEquals(1, windows().count { params(it).title == THOMAS })
     }
 
     @Test fun nothingToDrawNoWindow() {
@@ -157,7 +167,7 @@ class HolidayLayerTest {
         ShadowSettings.setCanDrawOverlays(true)
         HolidayItem.askAccess()
         idle()
-        assertEquals(setOf("BentoBar snow ground", "BentoBar lights"), titles())
+        assertEquals(setOf(THOMAS, "BentoBar lights"), titles())
         // Taken back: they go.
         ShadowSettings.setCanDrawOverlays(false)
         HolidayItem.askAccess()
@@ -225,7 +235,7 @@ class HolidayLayerTest {
         HolidayChoices.update { it.copy(elf = true) }
         look()
         idle(3_000)
-        assertEquals("he walks in from the left", setOf("BentoBar snow ground"), titles())
+        assertEquals("he walks in from the left", setOf(THOMAS), titles())
         assertFalse(goingHome())
         HolidayChoices.update { it.copy(elf = false) }
         idle()
@@ -281,7 +291,7 @@ class HolidayLayerTest {
         HolidayChoices.update { it.copy(elf = true) }
         look()
         idle(2_000)
-        assertEquals(setOf("BentoBar snow ground"), titles())
+        assertEquals(setOf(THOMAS), titles())
         layer.hide()
         idle()
         Now.ahead += 11 * 60_000L
@@ -315,7 +325,7 @@ class HolidayLayerTest {
         idle(1_000)
         val d = layer.dump()
         assertTrue(d, d.contains("visit=walk") && d.contains("home=false"))
-        assertEquals(setOf("BentoBar snow ground"), titles())
+        assertEquals(setOf(THOMAS), titles())
         assertTrue(HolidayChoices.state.value.elf)
     }
 
@@ -359,7 +369,7 @@ class HolidayLayerTest {
         assertTrue("snow down the sides and Thomas come on", c.sides && c.elf)
         assertFalse("once", c.asked)
         idle(1_000)
-        assertTrue(titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right", "BentoBar snow ground")))
+        assertTrue(titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right", THOMAS)))
     }
 
     @Test fun outOfTheSeasonNone() {
@@ -368,5 +378,94 @@ class HolidayLayerTest {
         look()
         idle(1_000)
         assertEquals(emptyList<View>(), windows())
+    }
+
+    // ---- 2.5.1: a click on Thomas
+
+    private val THOMAS = "BentoBar Thomas"
+
+    private fun thomas(): View = windows().single { params(it).title == THOMAS }
+
+    /** A mouse's press at the middle of [v] with [button], let go [heldMs] later [movedPx] to the right of where it went down. */
+    private fun press(v: View, heldMs: Long = 60, movedPx: Float = 0f, button: Int = MotionEvent.BUTTON_PRIMARY) {
+        val x = v.width / 2f
+        val y = v.height / 2f
+        val down = SystemClock.uptimeMillis()
+        fun ev(action: Int, at: Long, ex: Float): MotionEvent {
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = ex; this.y = y })
+            val buttons = if (action == MotionEvent.ACTION_UP) 0 else button
+            return MotionEvent.obtain(down, at, action, 1, props, coords, 0, buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+        }
+        v.dispatchTouchEvent(ev(MotionEvent.ACTION_DOWN, down, x))
+        if (movedPx != 0f) v.dispatchTouchEvent(ev(MotionEvent.ACTION_MOVE, down + heldMs / 2, x + movedPx))
+        v.dispatchTouchEvent(ev(MotionEvent.ACTION_UP, down + heldMs, x + movedPx))
+    }
+
+    private fun pokeable() = layer.dump().contains("pokeable=true")
+
+    /**
+     * Thomas walking on the ground has a window of his own around him, his box and 8 dp on every side, that takes a click:
+     * he turns round, then jumps (and takes no click mid-jump), then gets his shovel out. A drag, a hold and the mouse's
+     * other button are nothing. The pointer over him is a hand while a click would do something.
+     */
+    @Test fun aClickOnThomasPokesHim() {
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idle(3_000)
+        val v = thomas()
+        assertOverlay(v)
+        val p = params(v)
+        val density = app.resources.displayMetrics.density
+        assertEquals("his box, 72 board px wide, and 8 dp either side", ((72 + 2 * 8 * 1.5f) * density / 1.5f).roundToInt().toFloat(), p.width.toFloat(), 2f)
+        assertTrue(layer.dump(), layer.dump().contains("thomas=[${p.x},${p.y}][${p.x + p.width},${p.y + p.height}]"))
+        assertTrue(layer.dump(), pokeable())
+        assertEquals(PointerIcon.getSystemIcon(app, PointerIcon.TYPE_HAND), v.pointerIcon)
+
+        // Nothing comes of a drag, a hold or the other button.
+        press(v, movedPx = 40f)
+        press(v, heldMs = 2_000)
+        press(v, button = MotionEvent.BUTTON_SECONDARY)
+        assertEquals("he walks on", 1, windows().count { params(it).title == THOMAS })
+        // A click: he turns round (the round goes on the other way, and he is still pokeable).
+        press(v)
+        idle(400)
+        assertTrue(pokeable())
+        // The next: a jump, during which no click does anything, and the pointer is the plain one.
+        press(thomas())
+        idle(100)
+        assertTrue(layer.dump(), !pokeable())
+        assertEquals("nothing: mid-jump", layer.pokeSaid())
+        assertEquals(null, thomas().pointerIcon)
+        idle(600)
+        // The next: the shovel.
+        assertEquals("shovel", layer.pokeSaid())
+        assertTrue(layer.dump(), layer.dump().contains("act=shovel"))
+        assertEquals("nothing: busy (shovel)", layer.pokeSaid())
+    }
+
+    /**
+     * A window added while Thomas's own is up lies over it and would draw the snow over him: his own is put up again on
+     * top, and the one it was goes once the new one has drawn. One window of his own at a time, after that.
+     */
+    @Test fun hisOwnWindowStaysOnTop() {
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idle(2_000)
+        assertEquals(setOf(THOMAS), titles())
+        HolidayChoices.update { it.copy(sides = true) }
+        // The sides come at once, the band once the first flake has fallen that far: each lies over his own when it comes.
+        idleWhile(60_000) { "BentoBar snow ground" !in titles() }
+        idle(200)
+        assertTrue("${titles()}", titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right", "BentoBar snow ground", THOMAS)))
+        assertEquals(THOMAS, params(windows().last()).title.toString())
+        assertEquals(1, windows().count { params(it).title == THOMAS })
+        windows().forEach(::assertOverlay)
+        // Hidden and shown again, his own comes last.
+        layer.hide()
+        idle()
+        look()
+        idle(100)
+        assertEquals(THOMAS, params(windows().last()).title.toString())
     }
 }
