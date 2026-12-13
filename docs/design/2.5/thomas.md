@@ -202,3 +202,64 @@ Where 2.5.0 differs from this file, `acts.md` and `game.md`, one line each.
   climbers, where the level table names one; both still win.
 - The window's Compose tests are in `compose.game` (`GameScreenTest`, `GameKeysTest`), since the Compose test task
   runs only `compose.*`.
+
+## 2.5.1: a click on Thomas
+
+Thomas on the ground takes a click or a tap, and does the next of three things: he **turns round**, he **jumps**, he
+**gets his shovel out**, then round again. As built:
+
+**The rules (`bar/VisitRules.kt`, `bar/ElfRules.kt`, pure; `PokeRulesTest`)**
+
+- `Visit.pokeable`: not going home, not gone, no act on, not mid-jump, and on the ground as `Visit`'s acts mean it
+  (not up a side, the ground settled, his round walking or standing, between the sides' feet). `Visit.whyNot` says
+  which of those is missing, in a debug line's words.
+- `Visit.poke()` does the next of `Poke.TURN`, `JUMP`, `SHOVEL` and says which (null, and nothing changes, while not
+  pokeable). The order is the visit's: a new visit starts with a turn. With the shovel trick off a shovel's turn is a
+  turn, and the order goes on from there.
+- **Turn**: he faces the other way at once and stands for 0.25 s (`Elf.TURN_S`), then walks on from the next walk leg
+  of his round, from the one he is on, whose target lies the way he now faces; at a side's foot facing it, where no
+  walk leads that way, he climbs it. He doesn't turn back by himself: the leg he walks is one that way.
+- **Jump**: 22 board px up and down again over 0.55 s (`Elf.JUMP_UP`, `JUMP_S`) on a half sine through `Elf.hop`, in
+  the HOP pose (arms up); his round is paused meanwhile and goes on exactly where it was. No act starts mid-jump.
+- **Shovel**: toward where he faces, if `stretch()` finds a deep stretch that way, the shovel act as it is (`GO`, `OUT`,
+  `SCOOP`, `AWAY`); otherwise a short one where he stands: the shovel out, three scoops (`Visit.POKE_SCOOPS`), each
+  flicking a clump of the act's least size and taking whatever drift is under the blade (none, often), the shovel
+  away. Either way it counts as the shovel act for `shovelDue`, and his round goes on after it.
+
+**The window (`bar/HolidayLayer.kt`, `bar/HolidayGeometry.kt`; `HolidayLayerRulesTest`, `HolidayGeometryTest`,
+`PokeGestureTest`, the Compose tests' `HolidayLayerTest`)**
+
+- A sixth window, **"BentoBar Thomas"** (`Win.THOMAS`), an app overlay through the same window context at 0.8, with
+  `FLAG_NOT_FOCUSABLE` and without `FLAG_NOT_TOUCHABLE`: the only one of the layer's that takes a touch.
+- **Where**: his box (`HolidayGeometry.THOMAS`) grown by 8 dp on every side (`THOMAS_MARGIN_DP`), held inside the
+  screen below the status bar (`thomasWindow`); in a jump it holds the whole jump from his feet on the ground, so it
+  doesn't move for it. Moved with `updateViewLayout` only when it moved or changed size by a pixel; never added or
+  removed for a frame.
+- **When** (`HolidayLayerRules.thomas`): up while he is drawn on the ground (no lift, not riding, not gone: walking,
+  standing, an act on the ground, sitting, napping, a jump, the ground moving under him) and the layer shows. Up a
+  side, sliding down one or riding he has none, and is drawn as before.
+- **Drawn**: once his own window has drawn him (`Scene.ownShown`) he is drawn in it alone, with what the board draws in
+  front of him (the ball in the making, the sleigh's team, the acts' clumps and puffs, the confetti: `HolidayPaint.front`),
+  and the other windows draw what is behind him and leave his window's place out of the rest (`clipOutRect`), so the
+  board's order holds and nothing is drawn twice over one point. Until it has drawn him, the windows he overlaps draw
+  him as before; leaving the ground, his own stays up where it was until the window that has him then has drawn
+  (`HolidayLayerRules.lingers`), so he never blinks out.
+- **On top**: a window added while his own is up would lie over it (Android stacks a new window over the older ones of
+  its kind) and draw the drift over his boots; his own is put up again over it, and the one it was goes once the new
+  one has drawn him.
+- **Touches**: no two *untouchable* windows that are up together overlap (Android adds up one app's untouchable windows'
+  opacity over a point and drops a touch through them above 0.8); his own may lie over them, since it passes no touch on.
+  A click is `PokeGesture`: down and up within the touch slop and before the long-press time, a mouse's primary button
+  and a finger alike; a drag, a hold, another button, a second finger or a cancel come to nothing. Every press on it is
+  its own; beside it, a press goes through as before. Nothing of a click is logged.
+- **The pointer** over it is the hand (`PointerIcon.TYPE_HAND`) while a click would do something, else the default.
+  `importantForAccessibility` is no on every one of the layer's windows: they are decoration that moves all the time.
+- **The window list**: Android lists a window that takes touches, so this one is in the accessibility window list
+  (as a system window), and tells of every move it makes. `BarService.look` finds it by where the layer put it lately
+  (`HolidayGeometry.thomasListed`: a listed window, no accessibility overlay, with the top edge and width of one of
+  the last 16 places, its foot possibly cut off by the taskbar) and leaves it out of the windows and facts it reads,
+  so it is never taken for a panel over the snow; its events are passed over by id. A move of a window not known yet
+  brings a light look 150 ms later (at most every 2 s after one that found nothing), since his moves would otherwise
+  put every look off.
+- **Debug builds**: `./bento debug holiday poke` clicks him and prints `turn`, `jump`, `shovel` or `nothing: <why>`;
+  `holiday-layer` prints `thomas=[l,t][r,b]` (or `down`) and `pokeable=`.

@@ -148,12 +148,16 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     the layout and the season. Snow in the bar is the item's own strip's (`Strip(snow)`, a `BarSnow` at most 20 frames a
     second behind the items, in the strip's text color). The rest draws over other apps and is the one use of
     `Access.OVERLAY`, "Display over other apps" (`SYSTEM_ALERT_WINDOW`, `Accesses`): `bar/HolidayLayer.kt` owns the
-    windows (app overlays through a window context, not the service's token; exact sizes, no touch, no focus, opacity
-    0.8, none overlapping another, each up only while something is drawn in it, by the painter's reach of each flake
-    (`HolidayLayerRules.snow` and `up`): "BentoBar snow left", "… right", "… ground", "BentoBar lights", "BentoBar
-    confetti"; while one is up Android shows its own silent "displaying over other apps" notification), one
-    Choreographer callback only while something moves (30, 8 or 2 frames a second on any refresh rate: `nextDue`,
-    `askIn`; a frame fills in one `Scene` and makes nothing), and a tick for the times (once a second only while the
+    windows (app overlays through a window context, not the service's token; exact sizes, no focus, opacity 0.8, no
+    touch but on Thomas's own, no two untouchable ones overlapping, each up only while something is drawn in it, by the
+    painter's reach of each flake (`HolidayLayerRules.snow` and `up`): "BentoBar snow left", "… right", "… ground",
+    "BentoBar lights", "BentoBar confetti", "BentoBar Thomas"; while one is up Android shows its own silent "displaying
+    over other apps" notification). "BentoBar Thomas" (2.5.1, docs/design/2.5/thomas.md) is up while he is on the
+    ground, his box and 8 dp around it, and draws him alone (with what the board draws in front of him); a click there
+    (`PokeGesture`) makes him turn round, jump or get his shovel out in turn (`Visit.poke`), and since it takes touches
+    Android lists it, so `BarService.look` leaves it out of the window list by where the layer put it
+    (`HolidayGeometry.thomasListed`). One Choreographer callback only while something moves (30, 8 or 2 frames a
+    second on any refresh rate: `nextDue`, `askIn`; a frame fills in one `Scene` and makes nothing), and a tick for the times (once a second only while the
     effects show or around New Year's midnight, `tickMs`). It follows the layout itself: the item gone, everything ends.
     Once per `BarController.check`, and only with a Holiday item, the controller tells it what it found already
     (`holidayLook`: a full-screen app that kept the bar, told from the home screen it remembered while the taskbar was
@@ -563,8 +567,9 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
   starts that act at the next moment it may, Santa at once (`shovel` fills the whole drift first, `snowman` takes the
   place of one that stands); those seven are the layer's (`HolidayRun.staged`), not in `stages`, since the menu doesn't
   change; `noaccess` the ask, switching nothing on; `off` puts the choices back), bare `holiday` (the choices, the
-  tricks, `asked`, `goingHome` and what runs), and `holiday-layer` (the layer's windows, frame rate and objects, in
-  numbers: `visit=` Thomas's pose, `act=` and `home=` while he visits, else `none`;
+  tricks, `asked`, `goingHome` and what runs), `holiday poke` (a click on Thomas: `turn`, `jump`, `shovel` or
+  `nothing: why`), and `holiday-layer` (the layer's windows, frame rate and objects, in numbers: `visit=` Thomas's
+  pose, `act=` and `home=` while he visits, else `none`; `thomas=` his own window's place or `down`, `pokeable=`;
   `snowman=none|building|standing N%`); `sun stage evening|night|polar|nozone`; `progress stage
   morning|evening|yearend`; `breaks stage early|due`; `network stage wifi|ethernet|vpn|ipv6|offline` and `network off`
   (the Addresses section's rows; stage one before capturing the menu, so that no real address is in a picture). Each
