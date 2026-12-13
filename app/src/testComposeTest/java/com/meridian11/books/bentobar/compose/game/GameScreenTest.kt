@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.meridian11.books.bentobar.R
@@ -39,6 +40,7 @@ import com.meridian11.books.bentobar.game.GameActivity
 import com.meridian11.books.bentobar.game.GameProgress
 import com.meridian11.books.bentobar.game.GameRules
 import com.meridian11.books.bentobar.game.GameSession
+import com.meridian11.books.bentobar.game.JobBarRules
 import com.meridian11.books.bentobar.game.Job
 import com.meridian11.books.bentobar.game.Levels
 import com.meridian11.books.bentobar.game.Outcome
@@ -429,7 +431,7 @@ class GameScreenTest {
 
     @Test @Config(qualifiers = "w640dp-h520dp-mdpi", fontScale = 2f)
     fun noTextCutAt640And1180AtDoubleText() {
-        everyCard("640 at 2x")
+        everyCard("640 at 2x", COUNTS_BARE)
         // Narrow: the job buttons show their disc and count, with the name in what they say.
         tag("job:CLIMB").assert(!hasText(str(R.string.game_job_climb)))
         tag("job:CLIMB").assertContentDescriptionContains(str(R.string.game_job_climb), substring = true)
@@ -437,26 +439,34 @@ class GameScreenTest {
         RuntimeEnvironment.setFontScale(2f)
         rule.activityRule.scenario.recreate()
         rule.waitForIdle()
-        everyCard("1180 at 2x")
+        everyCard("1180 at 2x", STACKED_WORDS)
     }
+
+    @Test @Config(qualifiers = "w760dp-h560dp-mdpi", fontScale = 2f)
+    fun noTextCutAt760AtDoubleText() = everyCard("760 at 2x", STACKED_BARE)
+
+    @Test @Config(qualifiers = "w900dp-h600dp-mdpi", fontScale = 2f)
+    fun noTextCutAt900AtDoubleText() = everyCard("900 at 2x", STACKED_BARE)
 
     /**
      * At the standard text size, from the window's least width up to where the job bar has room for everything: the job
      * buttons take the form their room holds (docs/design/2.5/game.md, "Job bar"), so nothing is cut, and each still says
-     * how many of its job are left, with its name in what it says.
+     * how many of its job are left, with its name in what it says. From the least width they show their names (2.5.1):
+     * under the disc, with the end button's symbol alone at 640 and its words from 760.
      */
     @Test @Config(qualifiers = "w640dp-h520dp-mdpi")
-    fun noTextCutAt640() = everyCard("640")
+    fun noTextCutAt640() = everyCard("640", STACKED_BARE)
 
     @Test @Config(qualifiers = "w760dp-h560dp-mdpi")
-    fun noTextCutAt760() = everyCard("760")
+    fun noTextCutAt760() = everyCard("760", STACKED_WORDS)
 
     @Test @Config(qualifiers = "w900dp-h600dp-mdpi")
-    fun noTextCutAt900() = everyCard("900")
+    fun noTextCutAt900() = everyCard("900", STACKED_WORDS)
 
     /** With the room for it, the job buttons show their names and keycaps, and the end button its words, also pressed once. */
     @Test fun namesAndKeycapsWhereTheyFit() {
         assertEquals("1280: level 1's start", emptyList<String>(), cutOff())
+        assertEquals("1280", "KEYCAPS beside the words", shownForm())
         tag("job:CLIMB").assert(hasText(str(R.string.game_job_climb)))
         tag("job:CLIMB").assert(hasText(str(R.string.game_job_none)))
         tag("job:CLIMB").assert(hasText("1"))
@@ -471,6 +481,12 @@ class GameScreenTest {
         picture("1280-pressed")
     }
 
+    private companion object {
+        const val STACKED_WORDS = "STACKED beside the words"
+        const val STACKED_BARE = "STACKED beside the symbol"
+        const val COUNTS_BARE = "COUNTS beside the symbol"
+    }
+
     /** With `BENTOBAR_PICTURES=<directory>`, the window as drawn, to look at beside the design; else nothing. */
     private fun picture(name: String) {
         val dir = System.getenv("BENTOBAR_PICTURES")?.takeIf { it.isNotBlank() } ?: return
@@ -481,32 +497,59 @@ class GameScreenTest {
         File(dir, "game-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    /** Each job button says how many of its job are left, on screen, and its name in what it says. */
-    private fun jobsSay(width: String) {
+    /**
+     * Each job button says how many of its job are left, on screen, and its name in what it says; in a form with names,
+     * its name on screen too.
+     */
+    private fun jobsSay(width: String, form: String) {
         for (job in Job.entries) {
             val n = session.round.left(job)
             val count = if (n <= 0) str(R.string.game_job_none) else plural(R.plurals.game_job_left, n, n)
+            val name = str(GameSession.nameOf(job))
             tag("job:${job.name}").assert(hasText(count), { "$width, level ${session.index + 1}: ${job.name} shows $count" })
-            tag("job:${job.name}").assertContentDescriptionContains(str(GameSession.nameOf(job)), substring = true)
+            tag("job:${job.name}").assertContentDescriptionContains(name, substring = true)
+            if (!form.startsWith("COUNTS")) tag("job:${job.name}").assert(hasText(name), { "$width: ${job.name} shows its name" })
         }
     }
 
     /**
-     * Level 1's start (four jobs with none here), then level 8's: its start card, the level list, the game paused, the
-     * end button pressed once, and an end card: nothing cut off in any of them.
+     * The job bar's form as the screen shows it: the job buttons' (KEYCAPS, NAMES beside the disc, STACKED under it, or
+     * COUNTS alone), and whether the end button shows its words beside its symbol or the symbol alone.
      */
-    private fun everyCard(width: String) {
+    private fun shownForm(): String {
+        val button = tag("job:CLIMB").fetchSemanticsNode().boundsInRoot
+        fun inButton(text: String) = rule.onAllNodes(hasText(text) and hasAnyAncestor(hasTestTag("job:CLIMB")), useUnmergedTree = true)
+            .fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+        val name = inButton(str(R.string.game_job_climb))
+        val disc = with(rule.density) { JobBarRules.DISC.dp.toPx() }
+        val jobs = when {
+            name == null -> "COUNTS"
+            inButton("1") != null -> "KEYCAPS"
+            name.top - button.top >= disc -> "STACKED"
+            else -> "NAMES"
+        }
+        val end = rule.onAllNodes(hasTestTag("end-round") and (hasText(str(R.string.game_end_round)) or hasText(str(R.string.game_end_round_again))))
+            .fetchSemanticsNodes().isNotEmpty()
+        return "$jobs beside the ${if (end) "words" else "symbol"}"
+    }
+
+    /**
+     * Level 1's start (four jobs with none here), then level 8's: its start card, the level list, the game paused, the
+     * end button pressed once, and an end card: nothing cut off in any of them, and the job bar in [form] throughout.
+     */
+    private fun everyCard(width: String, form: String) {
         rule.runOnUiThread { session.goLevel(0) }
         rule.waitForIdle()
         tag("card:start").assertExists()
         assertEquals("$width: level 1's start", emptyList<String>(), cutOff())
-        jobsSay(width)
+        assertEquals("$width: the job bar's form", form, shownForm())
+        jobsSay(width, form)
         picture("$width-level1")
         rule.runOnUiThread { session.goLevel(7) }
         rule.waitForIdle()
         tag("card:start").assertExists()
         assertEquals("$width: start card", emptyList<String>(), cutOff())
-        jobsSay(width)
+        jobsSay(width, form)
         press("tool:levels")
         rule.runOnUiThread { GameProgress.finished(1) }
         rule.waitForIdle()
@@ -517,12 +560,13 @@ class GameScreenTest {
         assertTrue(key(KeyEvent.KEYCODE_SPACE))
         tag("note").assertExists()
         assertEquals("$width: paused", emptyList<String>(), cutOff())
-        jobsSay(width)
+        jobsSay(width, form)
         picture("$width-paused")
         tag("end-round").performClick()
         rule.waitForIdle()
         tag("end-round").assert(hasText(str(R.string.game_end_round_again)) or hasContentDescription(str(R.string.game_end_round_again)))
         assertEquals("$width: pressed once", emptyList<String>(), cutOff())
+        assertEquals("$width: the job bar's form, pressed once", form, shownForm())
         picture("$width-pressed")
         tag("end-round").performClick()
         rule.waitForIdle()

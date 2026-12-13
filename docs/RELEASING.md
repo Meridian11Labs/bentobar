@@ -270,7 +270,7 @@ learned the hard way" says why. Run it again on every new draft.
 - **Play with Thomas** (hidden since 2.5.1). Neither Holiday cheer's menu nor its options name it or open it. In a
   debug build `./bento debug holiday game` opens it in a window of its own beside the settings window, titled "To the
   sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons show
-  their names and keycaps, their names, or their counts alone as the bar's room holds them), in light and dark; pauses when it loses the focus and goes on only with Space or Go on;
+  their names and keycaps, their names, their names under the disc or their counts alone as the bar's room holds them), in light and dark; pauses when it loses the focus and goes on only with Space or Go on;
   levels 1 to 3 won with the mouse and with touch; the hand cursor over an elf that would take the job; the keys (1 to
   5, Space, F, R) act once from the first press, also after a tap; the caption on the header's ground; the frame cost
   while a round runs (`dumpsys gfxinfo`); the finished levels kept across a restart.
