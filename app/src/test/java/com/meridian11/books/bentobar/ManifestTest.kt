@@ -109,6 +109,21 @@ class ManifestTest {
         assertEquals(0, receiver.all("intent-filter").size)
     }
 
+    @Test fun theGameIsAWindowOfItsOwnThatNoOtherAppCanStart() {
+        // "To the sleigh", opened by Holiday cheer's Play with Thomas: BentoBar's own activity, started in this process
+        // only, in a task of its own so that it opens beside the settings window instead of over it.
+        val game = application.all("activity").single { it.attr("name") == ".game.GameActivity" }
+        assertEquals("false", game.attr("exported"))
+        assertEquals(0, game.all("intent-filter").size)
+        assertEquals("com.meridian11.books.bentobar.game", game.attr("taskAffinity"))
+        assertEquals("singleTask", game.attr("launchMode"))
+        assertEquals("@string/game_title", game.attr("label"))
+        assertEquals("@style/Theme.BentoBar", game.attr("theme"))
+        val layout = game.all("layout").single()
+        assertEquals("640dp", layout.attr("minWidth"))
+        assertEquals("520dp", layout.attr("minHeight"))
+    }
+
     @Test fun nothingIsEverSentInClearText() {
         assertEquals("false", application.attr("usesCleartextTraffic"))
         assertEquals("@xml/network_security_config", application.attr("networkSecurityConfig"))
@@ -137,7 +152,7 @@ class ManifestTest {
 
     @Test fun theExportedPartsAreTheOnesAndroidNeeds() {
         // The launcher's two entries, the accessibility service, the three tiles and the two notification listeners:
-        // each is guarded by a system permission or is an activity the user starts.
+        // each is guarded by a system permission or is an activity the user starts. The game's window is not among them.
         val exported = (application.all("activity") + application.all("service") + application.all("receiver") + application.all("provider"))
             .filter { it.attr("exported") == "true" }.map { it.attr("name") }.toSet()
         assertEquals(setOf(".ui.MainActivity", ".ui.BarMenuActivity", ".bar.BarService", ".tile.BarTile", ".tile.AwakeTile", ".tile.TimerTile",
