@@ -32,10 +32,18 @@ internal class GamePaint {
     private var glow: RadialGradient? = null
     private var glowKey = 0f
 
+    // The pictures kept, and what each was made for: compared field by field, so a frame makes no key.
     private var sky: Bitmap? = null
-    private var skyKey = ""
+    private var skyW = 0f
+    private var skyH = 0f
+    private var skySeed = 0
+    private var skyStill = false
     private var ground: Bitmap? = null
-    private var groundKey = ""
+    private var groundGeneration = 0
+    private var groundVersion = 0
+    private var groundCell = 0f
+    /** The ids of those home, whose hats peek over the sleigh's side: filled each frame, made anew only for a bigger level. */
+    private var hats = IntArray(16)
 
     /** Draws [s]'s round into a [w] x [h] canvas, the level at 16:9 in the middle of a letterbox. */
     fun draw(c: Canvas, s: GameSession, w: Float, h: Float, still: Boolean) {
@@ -62,17 +70,29 @@ internal class GamePaint {
         }
         chimney(c, r, cs, px)
         c.drawBitmap(groundOf(r, s.generation, cs, px), 0f, 0f, null)
-        sleigh(c, r.sleigh.x, r.sleigh.y, cs, px, s.clock, r.elves.filter { it.fate == Fate.HOME && it.act == Act.GONE }.map { it.id })
+        sleigh(c, r.sleigh.x, r.sleigh.y, cs, px, s.clock, homeHats(r))
         elves(c, s, cs, px)
         bits(c, s.effects, cs, px)
         c.restore()
     }
 
+    /** Fills [hats] with the ids of those in the sleigh, in the round's order; how many there are. */
+    private fun homeHats(r: Round): Int {
+        val elves = r.elves
+        if (hats.size < elves.size) hats = IntArray(elves.size)
+        var n = 0
+        for (i in 0 until elves.size) {
+            val e = elves[i]
+            if (e.fate == Fate.HOME && e.act == Act.GONE) hats[n++] = e.id
+        }
+        return n
+    }
+
     // ---- The sky and the terrain, kept as pictures
 
     private fun skyOf(w: Float, h: Float, seed: Int, still: Boolean): Bitmap {
-        val key = "$w:$h:$seed:$still"
-        sky?.takeIf { skyKey == key }?.let { return it }
+        val kept = sky
+        if (kept != null && skyW == w && skyH == h && skySeed == seed && skyStill == still) return kept
         sky?.recycle()
         val b = Bitmap.createBitmap(max(1, w.toInt() + 1), max(1, h.toInt() + 1), Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -108,20 +128,25 @@ internal class GamePaint {
         fill.color = 0xFF35546F.toInt()
         c.drawPath(path, fill)
         sky = b
-        skyKey = key
+        skyW = w
+        skyH = h
+        skySeed = seed
+        skyStill = still
         return b
     }
 
     private fun groundOf(r: Round, generation: Int, cs: Float, px: Float): Bitmap {
-        val key = "$generation:${r.version}:$cs"
-        ground?.takeIf { groundKey == key }?.let { return it }
+        val kept = ground
+        if (kept != null && groundGeneration == generation && groundVersion == r.version && groundCell == cs) return kept
         val w = max(1, (cs * GameRules.W).toInt() + 1)
         val h = max(1, (cs * GameRules.H).toInt() + 1)
         val b = ground?.takeIf { it.width == w && it.height == h }?.also { it.eraseColor(0) }
             ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { ground?.recycle() }
         terrain(Canvas(b), r, cs, px)
         ground = b
-        groundKey = key
+        groundGeneration = generation
+        groundVersion = r.version
+        groundCell = cs
         return b
     }
 
@@ -228,8 +253,8 @@ internal class GamePaint {
         line.strokeJoin = Paint.Join.ROUND
     }
 
-    /** The sleigh standing at [sx], [sy] (its cell; feet row), [u] a cell; [home] the ids whose hats peek over its side. */
-    private fun sleigh(c: Canvas, sx: Int, sy: Int, u: Float, px: Float, t: Float, home: List<Int>) {
+    /** The sleigh standing at [sx], [sy] (its cell; feet row), [u] a cell; the first [home] of [hats] peek over its side. */
+    private fun sleigh(c: Canvas, sx: Int, sy: Int, u: Float, px: Float, t: Float, home: Int) {
         val x0 = (sx + 0.5f) * u
         val y0 = (sy + 1) * u
         fun X(x: Float) = x0 + x * u
@@ -254,7 +279,8 @@ internal class GamePaint {
         box(c, X(-2.4f), Y(-8.6f), u * 2.2f, u * 2f, GOLD)
         box(c, X(-5.6f), Y(-8.2f), u * 1.8f, u * 1.6f, GREEN)
         line.strokeWidth = px
-        home.forEachIndexed { i, id ->
+        for (i in 0 until home) {
+            val id = hats[i]
             val second = i / 6 > 0
             val hx = X(-0.6f + (i % 6) * 1.25f + if (second) 0.6f else 0f)
             val hy = Y(-4.6f - (if (second) 0.9f else 0f) + sin(t * 3 + i) * 0.12f)
@@ -322,7 +348,9 @@ internal class GamePaint {
         val k = cs * 0.165f
         val halo = s.halo()
         val alpha = s.alpha
-        for (e in r.elves) {
+        val all = r.elves
+        for (i in 0 until all.size) {
+            val e = all[i]
             if (e.act == Act.GONE) continue
             val f = ((r.step - 1 - e.mv + alpha) / e.rate).coerceIn(0f, 1f)
             var x = (e.px + (e.x - e.px) * f + 0.5f) * cs
@@ -368,7 +396,9 @@ internal class GamePaint {
     }
 
     private fun bits(c: Canvas, e: GameEffects, cs: Float, px: Float) {
-        for (b in e.bits) {
+        val all = e.bits
+        for (i in 0 until all.size) {
+            val b = all[i]
             if (b.ring) {
                 line.color = b.color
                 line.alpha = (min(1f, b.life / GameEffects.RING_LIFE) * 255).toInt()
@@ -516,7 +546,7 @@ internal class GamePaint {
 
     private fun stripes(c: Canvas, ox: Float, oy: Float, a: Float, len: Float) {
         line.color = WHITE; line.strokeWidth = 2.9f
-        for (f in floatArrayOf(0.3f, 0.65f)) {
+        for (f in STRIPES) {
             val sx = ox + sin(a) * len * f
             val sy = oy + cos(a) * len * f
             c.drawLine(sx, sy, sx + sin(a) * 1.2f, sy + cos(a) * 1.2f, line)
@@ -597,6 +627,8 @@ internal class GamePaint {
         private const val SKY_TOP = 0xFF132536.toInt()
         private const val SKY_FOOT = 0xFF2C4A63.toInt()
         private const val STAR_COUNT = 70
+        /** Where a leg's two white stripes are, along it. */
+        private val STRIPES = floatArrayOf(0.3f, 0.65f)
         private const val OUT = 0xFF16302D.toInt()
         private const val WHITE = -0x1
         private const val RED = 0xFFD23A44.toInt()

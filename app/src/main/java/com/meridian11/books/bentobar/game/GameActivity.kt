@@ -448,20 +448,22 @@ class GameEffects {
         if (bits.size > MAX) bits.subList(0, bits.size - MAX).clear()
     }
 
-    /** [dt] seconds on: the bits fall and fade, the flakes drift down. */
+    /** [dt] seconds on: the bits fall and fade, the flakes drift down. Each frame, so nothing is made: the list closes up in place. */
     fun move(dt: Float, still: Boolean) {
         if (still) { bits.clear(); return }
-        val it = bits.iterator()
-        while (it.hasNext()) {
-            val b = it.next()
+        var kept = 0
+        for (i in 0 until bits.size) {
+            val b = bits[i]
             b.life -= dt
-            if (b.life <= 0f) { it.remove(); continue }
+            if (b.life <= 0f) continue
             if (!b.ring) {
                 b.vy += GRAVITY * dt
                 b.x += b.vx * dt
                 b.y += b.vy * dt
             }
+            bits[kept++] = b
         }
+        while (bits.size > kept) bits.removeAt(bits.size - 1)
         for (i in flakes.indices) flakes[i] = (flakes[i] + flakeSpeed(i) * dt) % 1f
     }
 

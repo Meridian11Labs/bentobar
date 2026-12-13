@@ -56,6 +56,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -358,6 +359,42 @@ class HolidayAskTest {
         access(true)
         rule.onNode(hasText(str(R.string.holiday_ask))).assertDoesNotExist()
         rule.onNode(hasText(str(R.string.common_allow))).assertDoesNotExist()
+    }
+
+    /**
+     * Its own Allow pressed and not given, then the item removed while nothing shows items (so no tick has told it it
+     * left), then "Display over other apps" given from Setup's row: nothing comes on, then or when the item is added
+     * again. The press goes with the item at once (acts.md (c)).
+     */
+    @Test fun aPressGoesWithTheItem() {
+        ShadowSettings.setCanDrawOverlays(false)
+        Store.update { BarConfig(items = listOf(item("h", HolidayItem.type)) + bar, position = Position.RIGHT) }
+        HolidayItem.onAllow(Access.OVERLAY)
+        Setup.refresh(app)
+        assertTrue("its own Allow is remembered", HolidayChoices.state.value.asked)
+        Store.update { it.copy(items = it.items.filter { i -> i.type != HolidayItem.type }) }
+        assertFalse("the press goes with the item", HolidayChoices.state.value.asked)
+        ShadowSettings.setCanDrawOverlays(true)
+        Setup.refresh(app)
+        assertTrue(Access.OVERLAY in Setup.state.value.access)
+        assertEquals("given from Setup's row: nothing on", HolidayChoices.State(), HolidayChoices.state.value)
+        Store.update { it.copy(items = it.items + item("h2", HolidayItem.type)) }
+        Setup.refresh(app)
+        assertEquals("added again: still nothing on", HolidayChoices.State(), HolidayChoices.state.value)
+    }
+
+    /**
+     * A press still remembered with no Holiday cheer in the layout switches nothing on when Setup reads the access again:
+     * only the item's own effects layer and the item itself, both there only with the item, act on it.
+     */
+    @Test fun setupWithoutTheItemSwitchesNothingOn() {
+        Store.update { BarConfig(items = bar.toList(), position = Position.RIGHT) }
+        HolidayChoices.update { it.copy(asked = true) }
+        ShadowSettings.setCanDrawOverlays(true)
+        Setup.refresh(app)
+        assertTrue(Access.OVERLAY in Setup.state.value.access)
+        assertFalse(HolidayChoices.state.value.sides)
+        assertFalse(HolidayChoices.state.value.elf)
     }
 
     @Test fun tricksShowUnderThomasWhileOn() {
