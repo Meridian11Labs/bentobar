@@ -81,11 +81,47 @@ class HolidayGeometryTest {
         assertEquals(1480, tall.ground.bottom)
     }
 
-    /** Thomas's box is the one his painter draws him in, around his feet, on the screen. */
+    /**
+     * Thomas's box is the one his painter draws him in, around his feet, on the screen: since 2.5 wide enough for the
+     * shovel's blade ahead of him and tall enough for the "!" over his head (`HolidayPaintTest` holds the painter to it).
+     */
     @Test fun thomasIsBoxedAroundHisFeet() {
-        assertEquals(Box(1174, 54 + 1462 - 66, 1226, 54 + 1462 + 6), HolidayGeometry.thomas(1200f, 1462f, 1.5f, 0, 54))
+        assertEquals(Box(1164, 54 + 1462 - 70, 1236, 54 + 1462 + 6), HolidayGeometry.thomas(1200f, 1462f, 1.5f, 0, 54))
         // At 3 px per dp, twice as big.
-        assertEquals(Box(1148, 54 + 1462 - 132, 1252, 54 + 1462 + 12), HolidayGeometry.thomas(1200f, 1462f, 3f, 0, 54))
+        assertEquals(Box(1128, 54 + 1462 - 140, 1272, 54 + 1462 + 12), HolidayGeometry.thomas(1200f, 1462f, 3f, 0, 54))
+    }
+
+    private fun box(edges: (((Int, Int, Int, Int) -> Box)) -> Box) = edges { l, t, r, b -> Box(l, t, r, b) }
+
+    /**
+     * The new characters' boxes (docs/design/2.5/acts.md, "Drawing"): drawn in the board's px around a point, times
+     * density / 1.5, mirrored by the way they face and turned by the path's tilt, on the screen.
+     */
+    @Test fun theActorsAreBoxedWhereTheyAreDrawn() {
+        val k = HolidayGeometry.DEER
+        val right = box { HolidayGeometry.actor(1000f, 1462f, 1, 0f, 1.5f, k, 0, 54, it) }
+        assertEquals(Box(1000 + k.left.toInt(), 54 + 1462 + k.top.toInt(), 1000 + k.right.toInt(), 54 + 1462 + k.bottom.toInt()), right)
+        // Facing left, mirrored about its hooves.
+        val left = box { HolidayGeometry.actor(1000f, 1462f, -1, 0f, 1.5f, k, 0, 54, it) }
+        assertEquals(Box(1000 - k.right.toInt(), right.top, 1000 - k.left.toInt(), right.bottom), left)
+        // At 3 px per dp, twice as far from its point.
+        val big = box { HolidayGeometry.actor(1000f, 1462f, 1, 0f, 3f, k, 0, 54, it) }
+        assertEquals(1000 + 2 * k.right.toInt(), big.right)
+        assertEquals(54 + 1462 + 2 * k.top.toInt(), big.top)
+        // Tilted on the sleigh's swoop: the box holds the turned shape, a corner at a time.
+        val tilted = box { HolidayGeometry.actor(1000f, 1462f, 1, 0.5f, 1.5f, k, 0, 54, it) }
+        val c = kotlin.math.cos(0.5f)
+        val s = kotlin.math.sin(0.5f)
+        assertEquals(kotlin.math.ceil(1000 + k.right * c - k.top * s).toInt(), tilted.right)
+        assertEquals(kotlin.math.floor(54 + 1462 + k.left * s + k.top * c).toInt(), tilted.top)
+        // The screen's left edge and the status bar move it as they move Thomas's.
+        assertEquals(right.left + 100, box { HolidayGeometry.actor(1000f, 1462f, 1, 0f, 1.5f, k, 100, 54, it) }.left)
+    }
+
+    /** A rein is boxed from end to end, with its sag under the lower end. */
+    @Test fun aReinIsBoxedEndToEndWithItsSag() {
+        val r = box { HolidayGeometry.rein(100f, 500f, 154f, 490f, 1.5f, 0, 54, it) }
+        assertEquals(Box(99, 54 + 489, 155, 54 + 500 + 4), r)
     }
 
     // ---- what the window list says to the effects

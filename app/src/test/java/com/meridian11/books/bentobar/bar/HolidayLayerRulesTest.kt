@@ -187,6 +187,102 @@ class HolidayLayerRulesTest {
         assertEquals(2, fps(s))
     }
 
+    // ---- 2.5's acts: the reindeer, the sleigh and its team, the snowman (docs/design/2.5/acts.md)
+
+    /** Each actor's box brings the windows it is drawn in, and none it isn't: as Thomas's does. */
+    @Test fun upCountsActors() {
+        assertEquals("a snowman in the band", setOf(Win.GROUND), up(scene { actor(1200, g.groundY - 90, 1260, g.groundY + 4) }))
+        assertEquals("the sleigh up the right side", setOf(Win.RIGHT), up(scene { actor(2480, 600, 2560, 700) }))
+        assertEquals("the sleigh at the foot of the left side", setOf(Win.LEFT, Win.GROUND),
+            up(scene { actor(20, g.ground.top - 30, 120, g.ground.top + 30) }))
+        assertEquals("two actors, two windows", setOf(Win.LEFT, Win.GROUND),
+            up(scene { actor(1200, g.groundY - 90, 1260, g.groundY); actor(10, 600, 60, 700) }))
+        assertEquals("all of it off the screen: a reindeer before it trots in", emptySet<Win>(), up(scene { actor(-200, 1400, -100, 1500) }))
+        assertEquals("above the sides' top: the sleigh coming in out of sight", emptySet<Win>(), up(scene { actor(10, -100, 60, g.top) }))
+        assertEquals("in the middle of the screen, above the band", emptySet<Win>(), up(scene { actor(1200, 600, 1300, 700) }))
+        assertEquals("nothing without the access", emptySet<Win>(), up(scene { actor(1200, g.groundY - 90, 1260, g.groundY); access = false }))
+        assertEquals("nothing while hidden", emptySet<Win>(), up(scene { actor(1200, g.groundY - 90, 1260, g.groundY); shows = false }))
+        // The scene is filled in again for each frame: the actors of the frame before are gone.
+        val s = scene { actor(1200, g.groundY - 90, 1260, g.groundY) }
+        s.noActors()
+        assertEquals(0, s.actors)
+        assertEquals(emptySet<Win>(), up(s))
+    }
+
+    /** Santa's sleigh swoops down the side farther from Thomas: that side's window is up while it is in it. */
+    @Test fun sleighInSideKeepsSideUp() {
+        val top = g.top
+        val v = Visit(2560f, (1600 - top).toFloat(), g.side.toFloat(), 1.5f, Random(1)).apply { ground((g.groundY - top).toFloat()) }
+        // He walks in from the left, so Santa comes down the right.
+        repeat(60) { v.step(1f / 30f) }
+        v.goHome()
+        val s = scene()
+        var inRight = 0
+        var frames = 0
+        while (v.sleigh?.stopped != true) {
+            assertTrue("stopped within 20 s", frames++ < 600)
+            v.step(1f / 30f)
+            HolidayLayerRules.acts(s, v, null, g, screenLeft = 0)
+            assertTrue(s.moving)
+            assertEquals(30, fps(s))
+            val body = v.sleigh!!.body
+            val y = top + body.y
+            // Well inside the side window (it comes in from past the screen's edge, where no window is).
+            if (body.x > 2560 - g.side + 60 && body.x < 2560 - 60 && y > top + 70 && y < g.ground.top - 10) {
+                inRight++
+                assertTrue("in the right side at ${body.x}, $y: ${up(s)}", Win.RIGHT in up(s))
+                assertFalse("never the left side's", Win.LEFT in up(s))
+            }
+        }
+        assertTrue("it came down the right side ($inRight frames)", inRight > 5)
+        assertTrue("stopped in the band", Win.GROUND in up(s))
+        assertFalse(Win.RIGHT in up(s.apply { HolidayLayerRules.acts(this, v, null, g, screenLeft = 0) }))
+    }
+
+    /** A snowman left standing after the visit is still: it melts at the drift's two frames a second, in the band alone. */
+    @Test fun standingSnowmanAloneIsTwoFps() {
+        val sm = Snowman(2560f * Snowman.SPOT, 1, 1.5f, hat = true).apply {
+            groundAt((g.groundY - g.top).toFloat())
+            finish()
+        }
+        val s = scene()
+        HolidayLayerRules.acts(s, null, sm, g, screenLeft = 0)
+        assertFalse(s.moving)
+        assertEquals(setOf(Win.GROUND), up(s))
+        assertEquals(2, fps(s))
+        assertEquals("with Thomas napping, his nap's pace", 8, fps(s.apply { thomas(thomasOnTheGround()); elfNapping = true }))
+        assertEquals("with a drift too, still two", 2, fps(scene { drift = true }.also { HolidayLayerRules.acts(it, null, sm, g, screenLeft = 0) }))
+        // Melted away: nothing is left of it, and no window.
+        sm.advance(Snowman.MELT_S.toFloat() + 1f, melting = true)
+        assertTrue(sm.gone)
+        val after = scene()
+        HolidayLayerRules.acts(after, null, sm, g, screenLeft = 0)
+        assertEquals(emptySet<Win>(), up(after))
+        assertEquals(0, fps(after))
+    }
+
+    /** Anything of the acts that moves (a reindeer, the sleigh, a rolling ball, the shovel, its clumps) is drawn at 30. */
+    @Test fun movingActorIsThirtyFps() {
+        assertEquals(30, fps(scene { actor(1200, g.groundY - 90, 1260, g.groundY); moving = true }))
+        assertEquals("a reindeer still outside the edge: frames all the same, so it comes in; no window yet",
+            30, fps(scene { moving = true }))
+        assertEquals(emptySet<Win>(), up(scene { moving = true }))
+        assertEquals("nothing moves while hidden", 0, fps(scene { moving = true; shows = false }))
+        // From a visit: the reindeer staged, trotting in from the far side.
+        val v = Visit(2560f, (1600 - g.top).toFloat(), g.side.toFloat(), 1.5f, Random(2)).apply { ground((g.groundY - g.top).toFloat()) }
+        v.stage(Act.DEER)
+        var frames = 0
+        while (v.deer == null) {
+            assertTrue(frames++ < 300)
+            v.step(1f / 30f)
+        }
+        val s = scene()
+        HolidayLayerRules.acts(s, v, null, g, screenLeft = 0)
+        assertTrue("it comes from past the far edge", v.deer!!.x > 2560f)
+        assertTrue(s.moving)
+        assertEquals(30, fps(s))
+    }
+
     @Test fun theChoicesAskForTheEffectsOnlyWithTheItemInTheSeason() {
         val all = HolidayChoices.State(barSnow = true, sides = true, elf = true, lights = true, confetti = true)
         val wants = HolidayLayerRules.wants(all, hasItem = true, inSeason = true)

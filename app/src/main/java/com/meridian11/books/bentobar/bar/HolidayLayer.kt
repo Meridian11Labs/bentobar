@@ -38,6 +38,8 @@ import java.time.LocalDateTime
 import java.util.EnumMap
 import java.util.EnumSet
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -45,9 +47,11 @@ import kotlin.random.Random
 
 /**
  * Holiday cheer's effects over the screen's edges (docs/design/2.4/holiday.md, "How the effects are drawn"): snow down
- * the sides settling in a drift on the taskbar, Thomas the elf, string lights under the status bar and confetti at
- * midnight. It belongs to [BarController] and lives as long as the bar ([start], [stop]). The controller tells it what
- * each look at the bar found ([update]): it reads nothing of the accessibility API of its own.
+ * the sides settling in a drift on the taskbar, Thomas the elf and his acts (2.5, docs/design/2.5/acts.md: a reindeer
+ * dropping by, the shovel, a snowman that outlives his visit, and Santa's sleigh, which ends every visit while the layer
+ * shows), string lights under the status bar and confetti at midnight. It belongs to [BarController] and lives as long
+ * as the bar ([start], [stop]). The controller tells it what each look at the bar found ([update]): it reads nothing of
+ * the accessibility API of its own.
  *
  * Plain app overlays (TYPE_APPLICATION_OVERLAY, "Display over other apps"), each drawn by a plain View on Android's Canvas
  * (no Compose: they draw every frame). They are added through a window context of that type, not the service's own
@@ -59,12 +63,12 @@ import kotlin.random.Random
  * and an add that throws (the access taken back) is caught, logged in one line and counts as not allowed.
  *
  * One Choreographer callback draws every window, and only while something moves: 30 frames a second, 8 for a nap or the
- * lights alone, 2 for a drift alone, none while nothing moves ([HolidayLayerRules.fps]), each asked for so that it lands
- * on the display's refresh that keeps the rate ([HolidayLayerRules.nextDue]). The effects step by the time that passed;
- * a frame makes no object, and nothing is logged per frame. While the layer is hidden its windows go and no frame is
- * drawn; what runs comes back as it was. The times (when the snow stops, when Thomas's visit ends) are [HolidayRun]'s and
- * go on: a tick watches them, the season and midnight, once a second while the effects show and around New Year's
- * midnight, else once a minute ([HolidayLayerRules.tickMs]).
+ * lights alone, 2 for a drift or a standing snowman alone, none while nothing moves ([HolidayLayerRules.fps]), each
+ * asked for so that it lands on the display's refresh that keeps the rate ([HolidayLayerRules.nextDue]). The effects
+ * step by the time that passed; a frame makes no object, and nothing is logged per frame. While the layer is hidden its
+ * windows go and no frame is drawn; what runs comes back as it was. The times (when the snow stops, when Thomas's visit
+ * ends) are [HolidayRun]'s and go on: a tick watches them, the season and midnight, once a second while the effects show
+ * and around New Year's midnight, else once a minute ([HolidayLayerRules.tickMs]).
  */
 internal class HolidayLayer(private val context: Context, private val main: Handler, private val scope: CoroutineScope) {
     private val tag = BarService.TAG
@@ -104,9 +108,10 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
     // What runs, in memory only.
     private var field: SnowField? = null
-    private var elf: Elf? = null
-    /** Thomas was sent home and is walking off a side. */
-    private var sentHome = false
+    /** Thomas's visit, his acts and Santa coming for him (docs/design/2.5/acts.md); null: he isn't here. */
+    private var visit: Visit? = null
+    /** A snowman Thomas built, standing after his visit and melting; one still standing is handed to his next visit. */
+    private var snowman: Snowman? = null
     private var strand: LightsStrand? = null
     private var strandColors: HolidayChoices.Lights? = null
     /** The lights' opacity: they fade out over 300 ms while an app's window lies against the bar, and in again. */
@@ -183,8 +188,25 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         return "holiday-layer: windows=${panes.keys.joinToString(",") { it.name.lowercase() }} fps=$fps hz=${hz.roundToInt()} " +
             "tick=${tickEvery / 1000}s shows=$shows access=$access season=$season wants=$wants ground=${g?.groundY} top=${g?.top} side=${g?.side} " +
             "snow=${f?.let { "flakes=${it.flakes.size} falling=${it.falling} drift=${it.hasDrift}" } ?: "none"} " +
-            "elf=${elf?.let { "${it.pose.name.lowercase()} home=$sentHome" } ?: "none"} lights=${strand?.let { "${(lightsAlpha * 100).roundToInt()}%" } ?: "none"} " +
+            "visit=${visitSaid()} " +
+            "snowman=${snowmanSaid()} lights=${strand?.let { "${(lightsAlpha * 100).roundToInt()}%" } ?: "none"} " +
             "confetti=${confetti?.bits?.size ?: "none"} staged=${staged ?: "none"}"
+    }
+
+    /** The visit in the debug line: Thomas's pose, the act on, and whether Santa is on his way; or none. */
+    private fun visitSaid(): String {
+        val v = visit ?: return "none"
+        return "${v.elf.pose.name.lowercase()} act=${v.act?.name?.lowercase() ?: "none"} home=${v.goingHome}"
+    }
+
+    /** The snowman in the debug line: none, building, or standing with how far it has melted. */
+    private fun snowmanSaid(): String {
+        val sm = visit?.snowman ?: snowman ?: return "none"
+        return when {
+            sm.gone -> "none"
+            sm.standing -> "standing ${(sm.melt * 100).roundToInt()}%"
+            else -> "building"
+        }
     }
 
     // ---- deciding, off the frames
@@ -195,7 +217,7 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
      */
     private fun decide(measure: Boolean = false) {
         if (!started) return
-        val c = HolidayChoices.state.value
+        var c = HolidayChoices.state.value
         val hasItem = Store.config.value.items.any { it.type == HolidayItem.type }
         val local = HolidayRules.local(Now.wall())
         season = HolidayRules.inSeason(local)
@@ -207,9 +229,18 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         lightsShow = f != null && HolidayRules.lightsShow(f, appAgainstBar)
         // Hidden, the lights come back fading in, and confetti that was flying is over: nothing is saved up for later.
         if (!shows) { lightsAlpha = 0f; confetti = null }
-        if (shows && (wants.any || alive())) {
+        // Holiday cheer's own Allow, pressed with every effect off, waits for the access to be read.
+        val allowed = c.asked && hasItem && season
+        if (shows && (wants.any || alive() || allowed)) {
             if (measure || geo == null) measure()
-            if (measure || granted == null) granted = Accesses.granted(context, Access.OVERLAY)
+            if (measure || granted == null) {
+                granted = Accesses.granted(context, Access.OVERLAY)
+                if (c.asked) {
+                    HolidayChoices.update { HolidayRules.afterAllow(it, granted == true) }
+                    c = HolidayChoices.state.value
+                    wants = HolidayLayerRules.wants(c, hasItem, season)
+                }
+            }
             access = granted == true && SystemClock.uptimeMillis() - refusedAt >= RETRY_MS
         }
         follow(c)
@@ -235,10 +266,20 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
             fl.settle = c.settle
         }
 
-        if (elf != null && !wants.elf) sendHome(timeUp = false)
-        if (elf == null && wants.elf && canMake && !visitOver()) {
-            elf = Elf(s!!.width().toFloat(), (s.bottom - g!!.top).toFloat(), density).apply { ground((g.groundY - g.top).toFloat()) }
-            sentHome = false
+        if (visit != null && !wants.elf) sendHome(timeUp = false)
+        if (visit == null && wants.elf && canMake && !visitOver()) {
+            visit = Visit(s.width().toFloat(), (s.bottom - g.top).toFloat(), g.side.toFloat(), density, random).apply {
+                ground((g.groundY - g.top).toFloat())
+                // One that stands from an earlier visit is his: he builds no second one beside it.
+                snowman = this@HolidayLayer.snowman?.takeIf { !it.gone }
+                drift = field
+            }
+            snowman = null
+        }
+        visit?.let { v ->
+            if (v.tricks.deer != c.deer || v.tricks.shovel != c.shovel || v.tricks.snowman != c.snowman) {
+                v.tricks = Tricks(c.deer, c.shovel, c.snowman)
+            }
         }
 
         if (wants.lights && canMake && (strand == null || strandColors != c.lightColors)) {
@@ -249,30 +290,58 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
         when (staged) {
             "drift" -> field?.let { it.fill(); staged = null }
-            "nap" -> elf?.let { it.napNow(); staged = null }
+            "nap" -> visit?.let { it.elf.napNow(); staged = null }
             "midnight" -> if (canMake) { burst(); staged = null }
+            "deer" -> visit?.let { it.stage(Act.DEER); staged = null }
+            "snowman" -> visit?.let { it.stage(Act.SNOWMAN); staged = null }
+            "santa" -> visit?.let { it.stage(Act.SANTA); staged = null }
+            // A stretch of drift deep enough to shovel: the whole drift, as `drift` has it.
+            "shovel" -> {
+                val v = visit
+                val fl = field
+                if (v != null && fl != null) {
+                    fl.fill()
+                    v.drift = fl
+                    v.stage(Act.SHOVEL)
+                    staged = null
+                }
+            }
         }
     }
 
     /**
-     * Thomas's visit is over ([timeUp]) or he was switched off: he walks off the nearer side while the layer shows, and
-     * is let go at once while it doesn't. A visit whose time ran out turns him off once he is gone.
+     * Thomas's visit is over ([timeUp]) or he was switched off: while the layer shows, Santa's sleigh comes for him
+     * (acts.md, "When a visit ends"), and a visit whose time ran out turns him off once the sleigh has gone ([step]). While
+     * it doesn't show nobody would see Santa come, and the visit is let go at once, as in 2.4; a snowman it built stays. A
+     * sleigh already on its way finishes the pickup, hidden or not: hidden, it waits as it is, and comes back as it was.
      */
     private fun sendHome(timeUp: Boolean) {
-        val e = elf
-        if (e == null) {
+        val v = visit
+        if (v == null) {
             if (timeUp) HolidayRun.elfLeft()
             return
         }
+        if (v.goingHome) return
         if (shows && access) {
-            if (!sentHome) e.goHome()
-            sentHome = true
+            v.goHome()
+            HolidayRun.going(v.goingHome)
             return
         }
-        // Nobody would see him go: he is gone.
-        elf = null
-        sentHome = false
+        letGo(v)
         if (timeUp) HolidayRun.elfLeft()
+    }
+
+    /**
+     * The visit is over and gone; a snowman it built stands on by itself. One still in the making stays as built, as when
+     * Santa comes for him during the build ([Snowman.leave]).
+     */
+    private fun letGo(v: Visit) {
+        v.snowman?.takeIf { !it.gone && (it.built || it.leave()) }?.let { sm ->
+            sm.drift = field
+            snowman = sm
+        }
+        visit = null
+        HolidayRun.going(false)
     }
 
     private fun visitOver() = HolidayRun.elfUntil.value?.let { HolidayRun.clock() >= it } == true
@@ -287,13 +356,14 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         confetti = Confetti(x, y, g.confetti.width().toFloat(), g.confetti.height().toFloat(), random, density)
     }
 
-    private fun alive() = field != null || elf != null || strand != null || confetti != null
+    private fun alive() = field != null || visit != null || snowman != null || strand != null || confetti != null
 
-    /** Everything that runs goes: no flake, no Thomas, no lights, no confetti. */
+    /** Everything that runs goes: no flake, no Thomas, no snowman, no lights, no confetti. */
     private fun drop() {
         field = null
-        elf = null
-        sentHome = false
+        visit = null
+        snowman = null
+        HolidayRun.going(false)
         strand = null
         strandColors = null
         lightsAlpha = 0f
@@ -323,7 +393,8 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         } else if (next.groundY != before.groundY) {
             val ground = (next.groundY - next.top).toFloat()
             field?.ground(ground)
-            elf?.ground(ground)
+            visit?.ground(ground)
+            snowman?.ground(ground)
         }
         hz = runCatching { context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate }
             .getOrNull()?.takeIf { it >= 1f } ?: 60f
@@ -348,12 +419,14 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         frames(fps)
     }
 
-    /** [scene] as things stand now. */
+    /** [scene] as things stand now; and whether Santa is on his way, for the menu. */
     private fun fill() {
         val s = scene
         val g = geo
         val sc = screen
-        val e = elf?.takeIf { !it.gone }
+        val v = visit
+        // Riding, he is drawn in the sleigh, and boxed with it.
+        val e = v?.elf?.takeIf { !it.gone && !it.riding }
         val target = lightsTarget()
         s.access = access
         s.shows = shows
@@ -361,10 +434,12 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         s.lights = strand != null && (lightsAlpha > 0f || target > 0f)
         s.lightsFading = strand != null && lightsAlpha != target
         HolidayLayerRules.snow(s, field, g, sc?.left ?: 0)
+        HolidayLayerRules.acts(s, v, snowman, g, sc?.left ?: 0)
         if (e != null && g != null && sc != null) HolidayGeometry.thomas(e.x, e.y, e.density, sc.left, g.top) { l, t, r, b -> s.thomas(l, t, r, b) }
         else s.thomas(null)
         s.elfNapping = e?.napping == true
         s.confetti = confetti?.done == false
+        HolidayRun.going(v?.goingHome == true)
     }
 
     private fun lightsTarget() = if (wants.lights && lightsShow && strand != null) 1f else 0f
@@ -469,7 +544,7 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
             field?.let { HolidayPaint.snow(c, it, dx, dy) }
             // The lights' own frame is their window's, which the confetti's shares.
             if (win == Win.LIGHTS || win == Win.CONFETTI) strand?.let { HolidayPaint.lights(c, it, lightsAlpha) }
-            elf?.let { HolidayPaint.elf(c, it, dx, dy) }
+            HolidayPaint.acts(c, visit, snowman, dx, dy)
             if (win == Win.CONFETTI) confetti?.let { HolidayPaint.confetti(c, it, dx, dy) }
         }
     }
@@ -525,14 +600,21 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
             HolidayRun.hasDrift = f.hasDrift
             if (f.idle) { field = null; HolidayRun.hasDrift = false }
         }
-        elf?.let { e ->
-            e.step(dt)
-            if (e.gone) {
-                elf = null
-                sentHome = false
-                // The visit's time ran out: he is off now. Switched on again meanwhile, he comes back in.
+        visit?.let { v ->
+            v.drift = field
+            v.snowFalling = field?.falling == true
+            v.step(dt)
+            if (v.gone) {
+                letGo(v)
+                // The visit's time ran out: he is off now, with Santa. Switched on again meanwhile, he comes back in.
                 if (HolidayChoices.state.value.elf && visitOver()) HolidayRun.elfLeft() else main.post(again)
             }
+        }
+        // A snowman of an earlier visit melts while it is drawn (frames run only then), Thomas being gone.
+        snowman?.let { sm ->
+            sm.drift = field
+            sm.step(dt, melting = true)
+            if (sm.gone) snowman = null
         }
         val target = lightsTarget()
         if (lightsAlpha < target) lightsAlpha = min(target, lightsAlpha + dt / FADE_S)
@@ -642,11 +724,46 @@ internal object HolidayLayerRules {
      * What runs, as the windows see it ([up], [fps]). The layer keeps one and fills it in again for every frame, so a frame
      * makes no object. [access]: "Display over other apps" is given; [shows]: [HolidayRules.layerShows]. [snowing]: snow
      * falls or flakes are still in flight, whether or not one has reached a window yet; [snowLeft], [snowRight],
-     * [snowGround]: a flake or a puff of it is in that window now ([snow]); [puffs]: snow thrown off the drift flies;
-     * [drift]: the drift stands; [elf]: Thomas is there, his box on the screen from [elfLeft] to [elfBottom] ([thomas]);
-     * [lights]: the strand is drawn (fading counts); [confetti]: it flies.
+     * [snowGround]: a flake or a puff of snow is in that window now ([snow], and the acts' puffs and clumps, [acts]);
+     * [puffs]: snow thrown off the drift flies; [drift]: the drift stands; [elf]: Thomas is there, his box on the screen
+     * from [elfLeft] to [elfBottom] ([thomas]); [lights]: the strand is drawn (fading counts); [confetti]: it flies.
+     *
+     * Thomas's acts (docs/design/2.5/acts.md) add their characters, each a box on the screen ([actor]: the reindeer, the
+     * sleigh, its two reindeer and its reins, the snowman, a snowball): [actors] of them now. [moving]: something of the
+     * visit moves (Thomas up and about, the reindeer, the sleigh, the shovel's clumps, puffs); a standing snowman doesn't.
      */
     class Scene {
+        private val boxes = IntArray(MOST_ACTORS * 4)
+        /** How many actors' boxes this frame has. */
+        var actors = 0
+            private set
+        var moving = false
+
+        /** No actor this frame (yet). */
+        fun noActors() {
+            actors = 0
+        }
+
+        /** An actor drawn in the box from [left], [top] to [right], [bottom] on the screen; past [MOST_ACTORS], none. */
+        fun actor(left: Int, top: Int, right: Int, bottom: Int) {
+            if (actors >= MOST_ACTORS) return
+            val i = actors * 4
+            boxes[i] = left
+            boxes[i + 1] = top
+            boxes[i + 2] = right
+            boxes[i + 3] = bottom
+            actors++
+        }
+
+        /** An actor overlaps [b], as `Box.intersects` has it. */
+        fun actorIn(b: Box): Boolean {
+            for (a in 0 until actors) {
+                val i = a * 4
+                if (boxes[i] < b.right && b.left < boxes[i + 2] && boxes[i + 1] < b.bottom && b.top < boxes[i + 3]) return true
+            }
+            return false
+        }
+
         var access = false
         var shows = false
         var snowing = false
@@ -727,15 +844,101 @@ internal object HolidayLayerRules {
 
     private fun touches(b: Box, x: Float, y: Float, r: Float) = x + r > b.left && x - r < b.right && y + r > b.top && y - r < b.bottom
 
+    /** The most actors a frame has: a reindeer, the sleigh, its team and two reins, a snowman, its ball and a loose one. */
+    const val MOST_ACTORS = 12
+
+    /**
+     * Fills in [s]'s actors from the visit [v] (null: none) and the snowman [kept] that outlived an earlier one (null:
+     * none), where the painter draws them on [g]: the reindeer, Santa's sleigh with its two reindeer and its reins, the
+     * snowman with the ball in the making and one left lying beside it; and whether the visit moves. Thomas is
+     * [Scene.thomas]'s (not while he rides: the sleigh draws him). The snow the acts throw (a hoof's puffs, the shovel's
+     * clumps and what they break into) counts as snow in the windows it is in, as [snow]'s puffs do: call this after
+     * [snow]. The visit's frame starts at the screen's left edge [screenLeft] and the status bar's lower edge, as the
+     * snow's does.
+     */
+    fun acts(s: Scene, v: Visit?, kept: Snowman?, g: HolidayGeometry.Windows?, screenLeft: Int) {
+        s.noActors()
+        s.moving = v?.moving == true
+        if (g == null) return
+        val top = g.top
+        if (v != null) {
+            val d = v.density
+            v.deer?.let { r ->
+                HolidayGeometry.actor(r.x, r.y, r.facing, 0f, d, HolidayGeometry.DEER, screenLeft, top) { l, t, rr, b ->
+                    s.actor(l, t, rr, b)
+                }
+            }
+            v.sleigh?.let { sl -> team(s, sl, d, screenLeft, top) }
+            val left = g.left(s.lights)
+            val right = g.right(s.lights)
+            val ground = g.ground
+            val puffs = v.puffs
+            for (i in puffs.indices) {
+                val p = puffs[i]
+                s.puffs = true
+                mark(s, screenLeft + p.x, top + p.y, p.r + 1f, left, right, ground)
+            }
+            val clumps = v.clumps
+            for (i in clumps.indices) {
+                val c = clumps[i]
+                mark(s, screenLeft + c.x, top + c.y, c.r + 1f, left, right, ground)
+            }
+        }
+        (v?.snowman ?: kept)?.let { sm -> snowman(s, sm, screenLeft, top) }
+    }
+
+    /** The sleigh, its near reindeer and its lead, each turned to the path, and the two reins between them. */
+    private fun team(s: Scene, sl: Sleigh, density: Float, screenLeft: Int, top: Int) {
+        val h = sl.heading
+        val body = sl.body
+        val near = sl.near
+        val lead = sl.lead
+        HolidayGeometry.actor(body.x, body.y, h, body.tilt, density, HolidayGeometry.SLEIGH, screenLeft, top) { l, t, r, b ->
+            s.actor(l, t, r, b)
+        }
+        HolidayGeometry.actor(near.x, near.y, h, near.tilt, density, HolidayGeometry.DEER, screenLeft, top) { l, t, r, b ->
+            s.actor(l, t, r, b)
+        }
+        HolidayGeometry.actor(lead.x, lead.y, h, lead.tilt, density, HolidayGeometry.DEER, screenLeft, top) { l, t, r, b ->
+            s.actor(l, t, r, b)
+        }
+        for (i in 0 until HolidayGeometry.REINS) {
+            HolidayGeometry.rein(sl, i, screenLeft, top) { l, t, r, b -> s.actor(l, t, r, b) }
+        }
+    }
+
+    /** The snowman as it stands, the ball in the making (rolled, lifted, or in his hands), and one left lying beside it. */
+    private fun snowman(s: Scene, sm: Snowman, screenLeft: Int, top: Int) {
+        if (sm.gone) return
+        val k = sm.density / 1.5f
+        if (sm.base.r > 0f) {
+            HolidayGeometry.actor(sm.x, sm.footY, 1, 0f, sm.density, HolidayGeometry.SNOWMAN, screenLeft, top) { l, t, r, b ->
+                s.actor(l, t, r, b)
+            }
+        }
+        if (sm.ballOut) ball(s, sm.ballX, sm.ballY, sm.ballR * k, screenLeft, top)
+        if (sm.looseR > 0f) ball(s, sm.looseX, sm.looseY, sm.looseR * k, screenLeft, top)
+    }
+
+    /** A snowball of radius [r] px around [x], [y], with its rim. */
+    private fun ball(s: Scene, x: Float, y: Float, r: Float, screenLeft: Int, top: Int) {
+        if (r <= 0f) return
+        val reach = r + 1.5f
+        s.actor(
+            floor(screenLeft + x - reach).toInt(), floor(top + y - reach).toInt(),
+            ceil(screenLeft + x + reach).toInt(), ceil(top + y + reach).toInt(),
+        )
+    }
+
     /** The windows up for [s] on [g], in a set of the test's own. */
     fun up(s: Scene, g: HolidayGeometry.Windows): Set<Win> = up(s, g, EnumSet.noneOf(Win::class.java))
 
     /**
      * The windows up for [s] on [g], put in [into] (emptied first; the layer keeps one): each only while something is drawn
-     * in it. Flakes fall in the sides and the band, puffs fly there; the drift is the band's; Thomas is in every window he
-     * overlaps; the lights have theirs, and the sides start under it. While confetti flies its window, the whole screen
-     * below the status bar, is the only one and draws everything: under it, two windows over one point would keep touches
-     * from the app below.
+     * in it. Flakes fall in the sides and the band, puffs fly there; the drift is the band's; Thomas and each actor of his
+     * acts are in every window they overlap (the sleigh down a side, the snowman in the band); the lights have theirs, and
+     * the sides start under it. While confetti flies its window, the whole screen below the status bar, is the only one and
+     * draws everything: under it, two windows over one point would keep touches from the app below.
      */
     fun up(s: Scene, g: HolidayGeometry.Windows, into: EnumSet<Win>): EnumSet<Win> {
         into.clear()
@@ -745,23 +948,26 @@ internal object HolidayLayerRules {
             return into
         }
         if (s.lights) into.add(Win.LIGHTS)
-        if (s.snowLeft || s.thomasIn(g.left(s.lights))) into.add(Win.LEFT)
-        if (s.snowRight || s.thomasIn(g.right(s.lights))) into.add(Win.RIGHT)
-        if (s.snowGround || s.drift || s.thomasIn(g.ground)) into.add(Win.GROUND)
+        val left = g.left(s.lights)
+        val right = g.right(s.lights)
+        if (s.snowLeft || s.thomasIn(left) || s.actorIn(left)) into.add(Win.LEFT)
+        if (s.snowRight || s.thomasIn(right) || s.actorIn(right)) into.add(Win.RIGHT)
+        if (s.snowGround || s.drift || s.thomasIn(g.ground) || s.actorIn(g.ground)) into.add(Win.GROUND)
         return into
     }
 
     /**
-     * Frames a second for [s]: 30 for falling snow, puffs, confetti, a Thomas who is up and about and the lights fading; 8
-     * for his nap or the lights twinkling; 2 for a drift alone (it melts); none while nothing moves or nothing shows.
-     * Frames don't wait for a window: the first flakes are stepped until they reach one, and Thomas walking off a side
-     * until he is gone.
+     * Frames a second for [s]: 30 for falling snow, puffs, confetti, a Thomas who is up and about, anything of his acts
+     * that moves and the lights fading; 8 for his nap or the lights twinkling; 2 for a drift or a standing snowman alone
+     * (they melt); none while nothing moves or nothing shows. Frames don't wait for a window: the first flakes are stepped
+     * until they reach one, a reindeer trotting in from past the edge until it is on the screen, and the sleigh flying off
+     * above the top until it is gone.
      */
     fun fps(s: Scene): Int = when {
         !s.access || !s.shows -> 0
-        s.confetti || s.snowing || s.puffs || (s.elf && !s.elfNapping) || s.lightsFading -> 30
+        s.confetti || s.snowing || s.puffs || s.moving || (s.elf && !s.elfNapping) || s.lightsFading -> 30
         s.elf || s.lights -> 8
-        s.drift -> 2
+        s.drift || s.actors > 0 -> 2
         else -> 0
     }
 

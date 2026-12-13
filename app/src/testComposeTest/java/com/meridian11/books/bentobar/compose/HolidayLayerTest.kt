@@ -24,6 +24,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -77,6 +79,7 @@ class HolidayLayerTest {
     @After fun end() {
         layer.stop()
         scope.cancel()
+        HolidayItem.debug(listOf("off"))
         HolidayRun.stage(null)
         HolidayChoices.update { HolidayChoices.State() }
         Store.update { before }
@@ -199,6 +202,164 @@ class HolidayLayerTest {
         layer.update(shown.copy(appUnderBar = true), appAgainstBar = false, itemAt = null, measure = true)
         idle()
         assertEquals(emptyList<View>(), windows())
+    }
+
+    // ---- 2.5: Santa ends the visit, the snowman outlives it (docs/design/2.5/acts.md, "When a visit ends")
+
+    private fun goingHome() = HolidayRun.goingHome.value
+
+    /** Steps the layer 100 ms at a time while [whileTrue] holds, at most [most] ms; the windows seen meanwhile. */
+    private fun idleWhile(most: Long = 30_000, whileTrue: () -> Boolean): Set<String> {
+        val seen = HashSet<String>()
+        var ms = 0L
+        while (whileTrue()) {
+            assertTrue("not within $most ms", ms < most)
+            idle(100)
+            ms += 100
+            seen += titles()
+        }
+        return seen
+    }
+
+    @Test fun santaComesOnUntick() {
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idle(3_000)
+        assertEquals("he walks in from the left", setOf("BentoBar snow ground"), titles())
+        assertFalse(goingHome())
+        HolidayChoices.update { it.copy(elf = false) }
+        idle()
+        assertTrue("Santa is on his way", goingHome())
+        assertFalse("unticked at once, as in 2.4", HolidayChoices.state.value.elf)
+        assertTrue(layer.dump(), layer.dump().contains("home=true"))
+        // Down the side farther from Thomas (he is near the left), along the band to him, and off up the left side.
+        val seen = idleWhile { goingHome() }
+        assertTrue("$seen", "BentoBar snow right" in seen)
+        assertTrue("$seen", "BentoBar snow left" in seen)
+        windows().forEach(::assertOverlay)
+        idle()
+        assertEquals("gone with the sleigh: nothing is left to draw", emptySet<String>(), titles())
+        assertTrue(layer.dump(), layer.dump().contains("visit=none"))
+        assertFalse(HolidayChoices.state.value.elf)
+    }
+
+    @Test fun timeUpTicksOffAfterSleighGone() {
+        // A ten-minute visit.
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idle(3_000)
+        Now.ahead += 10 * 60_000L
+        idle(1_100)
+        assertTrue("his time is up: Santa comes", goingHome())
+        // He stays ticked until the sleigh has gone, and is ticked off then.
+        idleWhile {
+            val going = goingHome()
+            if (going) assertTrue("ticked while the sleigh comes", HolidayChoices.state.value.elf)
+            going
+        }
+        idle()
+        assertFalse(HolidayChoices.state.value.elf)
+        assertEquals(emptySet<String>(), titles())
+    }
+
+    @Test fun hiddenVisitEndsAtOnce() {
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idle(2_000)
+        layer.hide()
+        idle()
+        // Unticked while nobody would see Santa come: Thomas is let go at once, as in 2.4.
+        HolidayChoices.update { it.copy(elf = false) }
+        idle()
+        assertFalse(goingHome())
+        look()
+        idle(1_000)
+        assertEquals("he is gone", emptySet<String>(), titles())
+        assertTrue(layer.dump(), layer.dump().contains("visit=none"))
+
+        // His time running out while hidden: let go at once, and ticked off.
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idle(2_000)
+        assertEquals(setOf("BentoBar snow ground"), titles())
+        layer.hide()
+        idle()
+        Now.ahead += 11 * 60_000L
+        // Hidden, the tick comes once a minute.
+        idle(61_000)
+        assertFalse(HolidayChoices.state.value.elf)
+        assertFalse(goingHome())
+        look()
+        idle(1_000)
+        assertEquals(emptySet<String>(), titles())
+    }
+
+    @Test fun retickDuringPickupWaits() {
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idle(3_000)
+        HolidayChoices.update { it.copy(elf = false) }
+        idle(500)
+        assertTrue(goingHome())
+        // Ticked again while Santa is on his way: the pickup finishes first.
+        HolidayChoices.update { it.copy(elf = true) }
+        idle()
+        assertTrue("the pickup goes on", goingHome())
+        idleWhile {
+            val going = goingHome()
+            val d = layer.dump()
+            if (going) assertTrue("one visit at a time: $d", d.contains("home=true"))
+            going
+        }
+        // Then he walks in from the left, as in 2.4.
+        idle(1_000)
+        val d = layer.dump()
+        assertTrue(d, d.contains("visit=walk") && d.contains("home=false"))
+        assertEquals(setOf("BentoBar snow ground"), titles())
+        assertTrue(HolidayChoices.state.value.elf)
+    }
+
+    @Test fun snowmanOutlivesVisitAndMelts() {
+        // Staged: he walks in and builds one at once.
+        assertNotNull(HolidayItem.debug(listOf("stage", "snowman")))
+        look()
+        idleWhile(90_000) { !layer.dump().contains("snowman=standing") }
+        // Sent home: Santa takes him, and the snowman stays in the band.
+        HolidayChoices.update { it.copy(elf = false) }
+        idle()
+        assertTrue(goingHome())
+        idleWhile { goingHome() }
+        idle(1_000)
+        assertEquals(setOf("BentoBar snow ground"), titles())
+        windows().forEach(::assertOverlay)
+        assertTrue(layer.dump(), layer.dump().contains("visit=none") && layer.dump().contains("snowman=standing"))
+        assertTrue("a snowman alone stands still: ${layer.dump()}", layer.dump().contains("fps=2"))
+        // It melts only while it is drawn: ten minutes hidden change nothing.
+        val before = melt()
+        layer.hide()
+        idle(600_000)
+        look()
+        assertEquals(before, melt())
+        // Shown, it melts away within twenty minutes, and its window goes with it.
+        idleWhile(1_300_000) { layer.dump().contains("snowman=standing") }
+        assertTrue(layer.dump(), layer.dump().contains("snowman=none"))
+        idle()
+        assertEquals(emptySet<String>(), titles())
+    }
+
+    /** The snowman's melt in the debug line, in percent. */
+    private fun melt(): Int = Regex("snowman=standing (\\d+)%").find(layer.dump())!!.groupValues[1].toInt()
+
+    @Test fun afterAllowOnDecide() {
+        // Holiday cheer's own Allow was pressed with every effect off; the access is given, and the layer reads it first.
+        HolidayChoices.update { it.copy(asked = true) }
+        idle()
+        look()
+        val c = HolidayChoices.state.value
+        assertTrue("snow down the sides and Thomas come on", c.sides && c.elf)
+        assertFalse("once", c.asked)
+        idle(1_000)
+        assertTrue(titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right", "BentoBar snow ground")))
     }
 
     @Test fun outOfTheSeasonNone() {
