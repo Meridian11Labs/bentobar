@@ -1,5 +1,6 @@
 package com.meridian11.books.bentobar.bar
 
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
@@ -19,10 +20,11 @@ import kotlin.math.sin
  * the whole width; the lights, 28 dp tall under the status bar; the confetti, the whole screen below `top`.
  *
  * Android adds up the opacity of one app's windows over a point, and lets a touch through only while that is 0.8 or less:
- * two of the effects' windows over one point (0.8 each, 0.96 together) would keep touches from the app below. So the
- * windows that are up at once never overlap: the sides end where the band starts, the sides start under the lights
- * while the lights are up ([Windows.left] with `underLights`), and the confetti is the only window while it flies
- * (`HolidayLayerRules.up`).
+ * two of the effects' windows over one point (0.8 each, 0.96 together) would keep touches from the app below. So no two
+ * untouchable windows that are up at once overlap: the sides end where the band starts, the sides start under the lights
+ * while the lights are up ([Windows.left] with `underLights`), and the confetti is the only one while it flies
+ * (`HolidayLayerRules.up`). Thomas's own window (2.5.1, [thomasWindow]) takes its touches and passes none on, so it may lie
+ * over any of them: a touch there is his, and one beside him passes through the one window under it.
  */
 internal object HolidayGeometry {
     /** A side window's share of the screen's width, and the most it takes, in dp. */
@@ -96,6 +98,54 @@ internal object HolidayGeometry {
     val SLEIGH = Reach(-36f, -59f, 34f, 3f)
     /** A snowman around the middle of its foot: its arms, the carrot, the scarf's end, the hat tilting as it melts. */
     val SNOWMAN = Reach(-20f, -60f, 20f, 3f)
+
+    /** Thomas's own window reaches this far around his box on every side, in dp: room for a click that just misses him. */
+    const val THOMAS_MARGIN_DP = 8f
+
+    /**
+     * Thomas's own window (2.5.1): his box with his feet at [x], [feetY] ([thomas]), [up] px more above his hat (a jump's
+     * whole height, while he jumps), grown by [THOMAS_MARGIN_DP] on every side and held inside [inside] (the screen below the
+     * status bar), its edges handed to [edges]; empty (no width or no height) when none of it is inside.
+     */
+    inline fun <T> thomasWindow(
+        x: Float, feetY: Float, up: Float, density: Float, screenLeft: Int, top: Int, inside: Box, edges: (Int, Int, Int, Int) -> T,
+    ): T {
+        val m = ceil(THOMAS_MARGIN_DP * density).toInt()
+        val lift = ceil(up).toInt()
+        return thomas(x, feetY, density, screenLeft, top) { l, t, r, b ->
+            val left = max(inside.left, l - m)
+            val right = max(left, min(inside.right, r + m))
+            val tp = max(inside.top, t - lift - m)
+            val bottom = max(tp, min(inside.bottom, b + m))
+            edges(left, tp, right, bottom)
+        }
+    }
+
+    /**
+     * Thomas's own window as the window list has it: Android lists a window that takes touches, so this one is listed
+     * where the effects' others are not. A listed window that is not an accessibility overlay, inside one of the places the
+     * layer put that window at lately ([placed]), with its top edge and its width (a taskbar over its foot cuts only its
+     * bottom off the listed box), or one found so before ([known]) that is still listed. Usually one; two for a moment
+     * while it is put up again over a window added after it (`HolidayLayer`), and none while it is down.
+     */
+    fun thomasListed(listed: List<WindowFact>, placed: List<Box>, known: Set<Int>): Set<Int> {
+        if (placed.isEmpty() && known.isEmpty()) return emptySet()
+        val found = HashSet<Int>()
+        for (w in listed) {
+            if (w.id in known) { found.add(w.id); continue }
+            if (w.kind == WindowFact.Kind.OVERLAY) continue
+            val b = w.box
+            if (b.width() <= 0 || b.height() <= 0) continue
+            if (placed.any { p ->
+                    abs(b.top - p.top) <= LISTED_SLACK && abs(b.left - p.left) <= LISTED_SLACK && abs(b.right - p.right) <= LISTED_SLACK &&
+                        b.bottom <= p.bottom + LISTED_SLACK
+                }) found.add(w.id)
+        }
+        return found
+    }
+
+    /** The listed box of Thomas's window may be off by this many px from where it was put (rounding, a frame's move). */
+    const val LISTED_SLACK = 2
 
     /**
      * Thomas's box on the screen, with his feet at [x], [feetY] in the effects' frame (the screen's left edge [screenLeft],
@@ -209,6 +259,8 @@ internal object HolidayGeometry {
      * A panel of the system's lies over a snow window ([over]: the side windows and the band): a listed system window that
      * is not the status bar's ([barId]), not the taskbar where it rests and not one of the effects' own ([ours]; their
      * windows take no touch, and a window that takes none is not listed, but a list that had one must not hide them).
+     * Thomas's own window, which takes a click and is listed, never gets here: `BarService.look` leaves it out of the list
+     * first ([thomasListed]).
      */
     fun panelOver(listed: List<WindowFact>, barId: Int?, over: List<Box>, screen: Box, ours: Collection<Box> = emptyList()): Boolean =
         listed.any { w ->

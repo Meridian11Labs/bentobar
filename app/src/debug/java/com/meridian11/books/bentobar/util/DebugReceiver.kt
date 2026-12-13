@@ -149,6 +149,8 @@ class DebugReceiver : BroadcastReceiver() {
                 "pomodoro" -> { Timers.startPomodoro(); "ok" }
                 "stop" -> { Timers.stop(); "ok" }
                 "awake" -> { if (args.getOrNull(1) == "off") Caffeine.off() else Caffeine.on(args.getOrNull(1)?.toIntOrNull()); "ok" }
+                // A click on Holiday cheer's Thomas, as his own window takes one (2.5.1): what he did, or why nothing.
+                "holiday" if args.getOrNull(1) == "poke" -> bar?.debug(listOf("holiday-poke")) ?: "bar not running"
                 else -> Items.of(args[0])?.let { ask(it, args.drop(1)) } ?: bar?.debug(args) ?: "bar not running"
             }
         } catch (e: Exception) {

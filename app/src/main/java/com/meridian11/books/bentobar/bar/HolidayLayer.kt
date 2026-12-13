@@ -13,7 +13,10 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import com.meridian11.books.bentobar.bar.HolidayLayerRules.Scene
@@ -57,10 +60,16 @@ import kotlin.random.Random
  * (no Compose: they draw every frame). They are added through a window context of that type, not the service's own
  * window manager: that one hangs every window it adds from the accessibility connection's token, which would put them
  * over the status bar, the taskbar and the system's panels. Each takes no touch and no focus, has an exact size and
- * place and a title, and an opacity of 0.8, the most at which Android lets a touch through an untrusted overlay; none
- * overlaps another ([HolidayGeometry]). A window is up only while something is drawn in it ([HolidayLayerRules.up]: the
- * band along the ground waits for the first flake to fall that far), never while "Display over other apps" is not given,
- * and an add that throws (the access taken back) is caught, logged in one line and counts as not allowed.
+ * place and a title, and an opacity of 0.8, the most at which Android lets a touch through an untrusted overlay; no two
+ * overlap ([HolidayGeometry]). A window is up only while something is drawn in it ([HolidayLayerRules.up]: the band along
+ * the ground waits for the first flake to fall that far), never while "Display over other apps" is not given, and an add
+ * that throws (the access taken back) is caught, logged in one line and counts as not allowed.
+ *
+ * One window takes a touch (2.5.1): Thomas's own, "BentoBar Thomas", up while he is on the ground, around him and moving
+ * with him ([HolidayLayerRules.thomas]). A click there ([PokeGesture]) is a poke ([Visit.poke]: he turns round, jumps or
+ * gets his shovel out), and the pointer over it is a hand while a click would do something. It takes no focus, passes no
+ * touch on (so it may lie over the others), and is listed by Android as a window that takes touches: `BarService` leaves
+ * it out of what it looks at ([thomasPlaced], [HolidayGeometry.thomasListed]). Nothing of a click is logged.
  *
  * One Choreographer callback draws every window, and only while something moves: 30 frames a second, 8 for a nap or the
  * lights alone, 2 for a drift or a standing snowman alone, none while nothing moves ([HolidayLayerRules.fps]), each
@@ -126,6 +135,20 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
     /** What runs as the windows see it, and the windows up for it: filled in again for each frame, never made anew. */
     private val scene = Scene()
     private val up: EnumSet<Win> = EnumSet.noneOf(Win::class.java)
+    /** The windows that have drawn since they were added, for Thomas's hand-over between windows. */
+    private val drawn: EnumSet<Win> = EnumSet.noneOf(Win::class.java)
+    /** The last [PLACED] places Thomas's own window was put at, as left, top, right, bottom: how the window list knows it. */
+    private val placedAt = IntArray(PLACED * 4)
+    private var placedCount = 0
+    private var placedNext = 0
+    /** When Thomas's own window last went (uptime ms): the window list may show it a moment longer ([thomasPlaced]). */
+    private var thomasDownAt = 0L
+    /**
+     * A window added while Thomas's own was up lies over it, and would draw the snow over him: his is put up again on top,
+     * and the one it was ([oldThomas]) goes once the new one has drawn him. [restack]: one was added in this [apply].
+     */
+    private var oldThomas: Pane? = null
+    private var restack = false
     private var frameAt = 0L
     /** When the next frame is due by its rate ([HolidayLayerRules.nextDue]), in ns; 0: none. */
     private var due = 0L
@@ -181,14 +204,56 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         decide()
     }
 
+    /** Thomas's own window is up: the one of the layer's that Android lists, since it takes touches. */
+    val thomasUp: Boolean get() = panes[Win.THOMAS] != null || oldThomas != null
+
+    /**
+     * The places Thomas's own window was put at lately, newest first, while it is up and for [THOMAS_LISTED_MS] after it
+     * went (none after that): what tells it apart in the window list ([HolidayGeometry.thomasListed]), whose box for it
+     * can be a frame or two behind, and which can still list it a moment after it went.
+     */
+    fun thomasPlaced(): List<Box> {
+        if (!thomasUp && SystemClock.uptimeMillis() - thomasDownAt > THOMAS_LISTED_MS) return emptyList()
+        return List(placedCount) { n ->
+            val i = Math.floorMod(placedNext - 1 - n, PLACED) * 4
+            Box(placedAt[i], placedAt[i + 1], placedAt[i + 2], placedAt[i + 3])
+        }
+    }
+
+    /**
+     * A click on Thomas (his window's, or a debug build's `holiday poke`): what he did ([Visit.poke]), or null while it does
+     * nothing (no visit, the layer hidden, or he isn't [Visit.pokeable]). The frames follow at once.
+     */
+    fun poke(): Poke? {
+        if (!started || !shows || !access) return null
+        val did = visit?.poke() ?: return null
+        apply()
+        return did
+    }
+
+    /** `debug holiday poke`: a click on Thomas, and what he did (`turn`, `jump`, `shovel`) or `nothing: why`. */
+    fun pokeSaid(): String {
+        val v = visit
+        val why = when {
+            !started -> "not started"
+            v == null -> "no visit"
+            !shows -> "hidden"
+            !access -> "no access"
+            else -> v.whyNot
+        }
+        if (why != null) return "nothing: $why"
+        return poke()?.name?.lowercase() ?: "nothing"
+    }
+
     /** `debug holiday-layer`: what is up and what runs, in numbers. Nothing of the screen but its size. */
     fun dump(): String {
         val g = geo
         val f = field
+        val own = panes[Win.THOMAS]?.params?.let { "[${it.x},${it.y}][${it.x + it.width},${it.y + it.height}]" } ?: "down"
         return "holiday-layer: windows=${panes.keys.joinToString(",") { it.name.lowercase() }} fps=$fps hz=${hz.roundToInt()} " +
             "tick=${tickEvery / 1000}s shows=$shows access=$access season=$season wants=$wants ground=${g?.groundY} top=${g?.top} side=${g?.side} " +
             "snow=${f?.let { "flakes=${it.flakes.size} falling=${it.falling} drift=${it.hasDrift}" } ?: "none"} " +
-            "visit=${visitSaid()} " +
+            "visit=${visitSaid()} thomas=$own pokeable=${visit?.pokeable == true} " +
             "snowman=${snowmanSaid()} lights=${strand?.let { "${(lightsAlpha * 100).roundToInt()}%" } ?: "none"} " +
             "confetti=${confetti?.bits?.size ?: "none"} staged=${staged ?: "none"}"
     }
@@ -409,12 +474,24 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
     private fun apply() {
         if (!started) return
         val g = geo
+        drawn.clear()
+        for (w in WINS) if (panes[w]?.drew == true) drawn.add(w)
+        // Put up again over another, his own counts as shown while the one it was still shows him.
+        if (oldThomas?.drew == true) drawn.add(Win.THOMAS)
         fill()
-        if (g == null) up.clear() else HolidayLayerRules.up(scene, g, up)
-        // What comes is up before what goes leaves, so no frame shows neither.
+        if (g == null) up.clear() else {
+            HolidayLayerRules.up(scene, g, up)
+            // Off the ground, Thomas stays in his own window until the one that has him now has drawn.
+            if (Win.THOMAS !in up && Win.THOMAS in panes && HolidayLayerRules.lingers(scene, g, up, drawn)) up.add(Win.THOMAS)
+        }
+        // What comes is up before what goes leaves, so no frame shows neither. Thomas's own comes last ([WINS]' order).
+        restack = false
         if (g != null) for (w in WINS) if (w in up && !place(w, g, Win.LIGHTS in up)) { refused(); return }
         for (w in WINS) if (w !in up) takeDown(w)
+        // The window his own was put up again over has drawn him: the old one goes.
+        if (panes[Win.THOMAS]?.drew != false) oldThomas?.let { gone(it); oldThomas = null }
         for (w in WINS) panes[w]?.invalidate()
+        panes[Win.THOMAS]?.hand(visit?.pokeable == true)
         fps = if (g == null) 0 else HolidayLayerRules.fps(scene)
         frames(fps)
     }
@@ -425,8 +502,7 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         val g = geo
         val sc = screen
         val v = visit
-        // Riding, he is drawn in the sleigh, and boxed with it.
-        val e = v?.elf?.takeIf { !it.gone && !it.riding }
+        val e = v?.elf
         val target = lightsTarget()
         s.access = access
         s.shows = shows
@@ -435,9 +511,8 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         s.lightsFading = strand != null && lightsAlpha != target
         HolidayLayerRules.snow(s, field, g, sc?.left ?: 0)
         HolidayLayerRules.acts(s, v, snowman, g, sc?.left ?: 0)
-        if (e != null && g != null && sc != null) HolidayGeometry.thomas(e.x, e.y, e.density, sc.left, g.top) { l, t, r, b -> s.thomas(l, t, r, b) }
-        else s.thomas(null)
-        s.elfNapping = e?.napping == true
+        HolidayLayerRules.thomas(s, e, g?.takeIf { sc != null }, sc?.left ?: 0)
+        s.ownShown = s.own && Win.THOMAS in drawn
         s.confetti = confetti?.done == false
         HolidayRun.going(v?.goingHome == true)
     }
@@ -446,22 +521,30 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
 
     /** [w] up at its place: added, or moved and sized where it changed. False: Android doesn't allow it, or refused it. */
     private fun place(w: Win, g: HolidayGeometry.Windows, lightsUp: Boolean): Boolean {
-        val box = when (w) {
-            Win.LEFT -> g.left(lightsUp)
-            Win.RIGHT -> g.right(lightsUp)
-            Win.GROUND -> g.ground
-            Win.LIGHTS -> g.lights
-            Win.CONFETTI -> g.confetti
-        }
-        if (box.width() <= 0 || box.height() <= 0) { takeDown(w); return true }
+        val s = scene
+        // Thomas's own window moves with him; lingering after he left the ground, it stays where it was.
+        val mine = w == Win.THOMAS
+        if (mine && !s.own) return true
+        // Put up again over one added after it: the one it was shows him until this one has drawn.
+        if (mine && restack && oldThomas == null) panes.remove(Win.THOMAS)?.let { oldThomas = it }
+        val box = if (mine) null else HolidayLayerRules.boxOf(w, g, lightsUp)
+        val left = box?.left ?: s.ownLeft
+        val top = box?.top ?: s.ownTop
+        val right = box?.right ?: s.ownRight
+        val bottom = box?.bottom ?: s.ownBottom
+        if (right <= left || bottom <= top) { takeDown(w); return true }
         panes[w]?.let { pane ->
-            if (pane.at(box, g)) runCatching { pane.manager.updateViewLayout(pane, pane.params) }
+            // Moved or resized by a pixel or more: Android is told; else nothing.
+            if (pane.at(left, top, right, bottom, g)) {
+                runCatching { pane.manager.updateViewLayout(pane, pane.params) }
+                if (mine) placed(left, top, right, bottom)
+            }
             return true
         }
         // About to add: asked again, as Android has it now.
         if (!Accesses.granted(context, Access.OVERLAY)) return false
         val manager = windowManager() ?: return false
-        val pane = Pane(paneContext ?: context, manager, w).also { it.at(box, g) }
+        val pane = Pane(paneContext ?: context, manager, w).also { it.at(left, top, right, bottom, g) }
         try {
             manager.addView(pane, pane.params)
         } catch (e: RuntimeException) {
@@ -474,7 +557,22 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
             return false
         }
         panes[w] = pane
+        if (mine) {
+            if (oldThomas == null) placedCount = 0
+            placed(left, top, right, bottom)
+        } else if (panes[Win.THOMAS] != null) restack = true
         return true
+    }
+
+    /** Thomas's own window was put at [left], [top], [right], [bottom]: kept among the last [PLACED] ([thomasPlaced]). */
+    private fun placed(left: Int, top: Int, right: Int, bottom: Int) {
+        val i = placedNext * 4
+        placedAt[i] = left
+        placedAt[i + 1] = top
+        placedAt[i + 2] = right
+        placedAt[i + 3] = bottom
+        placedNext = (placedNext + 1) % PLACED
+        placedCount = min(PLACED, placedCount + 1)
     }
 
     /** The window context for app overlays on the default display, made once; the application's own where none can be made. */
@@ -489,8 +587,14 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
     }
 
     private fun takeDown(w: Win) {
+        if (w == Win.THOMAS) oldThomas?.let { gone(it); oldThomas = null }
         val pane = panes.remove(w) ?: return
+        gone(pane)
+    }
+
+    private fun gone(pane: Pane) {
         runCatching { pane.manager.removeViewImmediate(pane) }
+        if (pane.win == Win.THOMAS && !thomasUp) thomasDownAt = SystemClock.uptimeMillis()
     }
 
     /**
@@ -505,13 +609,18 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         HolidayItem.askAccess()
     }
 
-    /** A window of the layer's: it draws what runs, each at its offset from the effects' frame. */
+    /**
+     * A window of the layer's: it draws what runs, each at its offset from the effects' frame. Thomas's own ([Win.THOMAS])
+     * draws him alone, takes a click on him ([PokeGesture]) and shows a hand while a click would do something; the others
+     * take no touch. None is for a screen reader: they are decoration that moves all the time.
+     */
     @SuppressLint("ViewConstructor")
-    private inner class Pane(context: Context, val manager: WindowManager, private val win: Win) : View(context) {
+    private inner class Pane(context: Context, val manager: WindowManager, val win: Win) : View(context) {
         val params = WindowManager.LayoutParams().apply {
             type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             format = PixelFormat.TRANSLUCENT
-            flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            flags = (if (win.touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
             alpha = OPACITY
             gravity = Gravity.TOP or Gravity.LEFT
@@ -522,30 +631,97 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         }
         private var dx = 0f
         private var dy = 0f
+        /** It has drawn since it was added: Thomas may leave the window he was in for this one. */
+        var drew = false
+            private set
+        private val gesture = if (win.touchable) {
+            val vc = ViewConfiguration.get(context)
+            PokeGesture(vc.scaledTouchSlop.toFloat(), ViewConfiguration.getLongPressTimeout().toLong())
+        } else null
+        private val handIcon = if (win.touchable) PointerIcon.getSystemIcon(context, PointerIcon.TYPE_HAND) else null
+        private var handShown = false
 
         init {
             // New insets (the taskbar hidden or shown): the ground is read again.
             setOnApplyWindowInsetsListener { _, insets -> main.removeCallbacks(regrounded); main.post(regrounded); insets }
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
-        /** Put at [box] (screen px); whether its place or size changed. */
-        fun at(box: Box, g: HolidayGeometry.Windows): Boolean {
-            dx = (g.confetti.left - box.left).toFloat()
-            dy = (g.top - box.top).toFloat()
-            val changed = params.x != box.left || params.y != box.top || params.width != box.width() || params.height != box.height()
-            params.x = box.left
-            params.y = box.top
-            params.width = box.width()
-            params.height = box.height()
+        /** Put from [left], [top] to [right], [bottom] (screen px); whether its place or size changed. */
+        fun at(left: Int, top: Int, right: Int, bottom: Int, g: HolidayGeometry.Windows): Boolean {
+            dx = (g.confetti.left - left).toFloat()
+            dy = (g.top - top).toFloat()
+            val changed = params.x != left || params.y != top || params.width != right - left || params.height != bottom - top
+            params.x = left
+            params.y = top
+            params.width = right - left
+            params.height = bottom - top
             return changed
         }
 
         override fun onDraw(c: Canvas) {
+            drew = true
+            val v = visit
+            val flying = confetti?.takeIf { !it.done }
+            if (win == Win.THOMAS) {
+                // Put up again over another: the new one has him now.
+                if (this === oldThomas && panes[Win.THOMAS]?.drew == true) return
+                // Him, and what the board draws in front of him, over the windows that draw what is behind him.
+                v?.elf?.let { HolidayPaint.elf(c, it, dx, dy) }
+                HolidayPaint.front(c, v, snowman, dx, dy)
+                flying?.let { HolidayPaint.confetti(c, it, dx, dy) }
+                return
+            }
             field?.let { HolidayPaint.snow(c, it, dx, dy) }
             // The lights' own frame is their window's, which the confetti's shares.
             if (win == Win.LIGHTS || win == Win.CONFETTI) strand?.let { HolidayPaint.lights(c, it, lightsAlpha) }
-            HolidayPaint.acts(c, visit, snowman, dx, dy)
-            if (win == Win.CONFETTI) confetti?.let { HolidayPaint.confetti(c, it, dx, dy) }
+            val own = panes[Win.THOMAS]?.params
+            if (scene.elfInOthers || own == null) {
+                HolidayPaint.acts(c, v, snowman, dx, dy)
+                if (win == Win.CONFETTI) flying?.let { HolidayPaint.confetti(c, it, dx, dy) }
+                return
+            }
+            // His own window has him: what is behind him is drawn here, and what is in front of him here only outside it.
+            HolidayPaint.acts(c, v, snowman, dx, dy, elf = false, front = false)
+            c.save()
+            val x = (own.x - params.x).toFloat()
+            val y = (own.y - params.y).toFloat()
+            c.clipOutRect(x, y, x + own.width, y + own.height)
+            HolidayPaint.front(c, v, snowman, dx, dy)
+            if (win == Win.CONFETTI) flying?.let { HolidayPaint.confetti(c, it, dx, dy) }
+            c.restore()
+        }
+
+        /** The hand over Thomas while a click would do something ([on]), else the pointer as it is: set as it changes. */
+        fun hand(on: Boolean) {
+            if (handIcon == null || on == handShown) return
+            handShown = on
+            pointerIcon = if (on) handIcon else null
+        }
+
+        override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon? =
+            if (handShown) handIcon else super.onResolvePointerIcon(event, pointerIndex)
+
+        /**
+         * A press on Thomas's own window: a click (a mouse's or a finger's, [PokeGesture]) pokes him; anything else does
+         * nothing. Every press is the window's: none passes on to what is under it.
+         */
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            val g = gesture ?: return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN ->
+                    g.down(ev.rawX, ev.rawY, ev.eventTime, ev.buttonState and (MotionEvent.BUTTON_SECONDARY or MotionEvent.BUTTON_TERTIARY) == 0)
+                MotionEvent.ACTION_MOVE -> g.move(ev.rawX, ev.rawY, ev.eventTime)
+                MotionEvent.ACTION_UP -> if (g.up(ev.rawX, ev.rawY, ev.eventTime)) performClick()
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> g.cancel()
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            poke()
+            return true
         }
     }
 
@@ -678,6 +854,10 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
         const val TICK_AFTER_MS = 10L
         /** The windows, in their order, for the frames' loops (which make no iterator). */
         val WINS = Win.entries.toTypedArray()
+        /** How many of the last places of Thomas's own window are kept for the window list ([thomasPlaced]). */
+        const val PLACED = 16
+        /** How long after Thomas's own window went the window list may still show it, in ms. */
+        const val THOMAS_LISTED_MS = 3_000L
 
         fun amountOf(a: HolidayChoices.Amount) = when (a) {
             HolidayChoices.Amount.LIGHT -> SnowField.Amount.LIGHT
@@ -699,13 +879,18 @@ internal class HolidayLayer(private val context: Context, private val main: Hand
  * asked for, how often the layer's tick runs, and whether a strip has snow in it.
  */
 internal object HolidayLayerRules {
-    /** The layer's windows, by their titles (docs/design/2.4/holiday.md, "Windows"). */
-    enum class Win(val title: String) {
+    /**
+     * The layer's windows, by their titles (docs/design/2.4/holiday.md, "Windows"). Every one takes no touch but Thomas's
+     * own (2.5.1, [touchable]): it takes a click on him, and passes no touch on. Last, so that it is added after the others
+     * and lies over them.
+     */
+    enum class Win(val title: String, val touchable: Boolean = false) {
         LEFT("BentoBar snow left"),
         RIGHT("BentoBar snow right"),
         GROUND("BentoBar snow ground"),
         LIGHTS("BentoBar lights"),
         CONFETTI("BentoBar confetti"),
+        THOMAS("BentoBar Thomas", touchable = true),
     }
 
     /** The effects over the screen the choices ask for. Snow in the bar is the strip's own and needs no window. */
@@ -731,6 +916,10 @@ internal object HolidayLayerRules {
      * Thomas's acts (docs/design/2.5/acts.md) add their characters, each a box on the screen ([actor]: the reindeer, the
      * sleigh, its two reindeer and its reins, the snowman, a snowball): [actors] of them now. [moving]: something of the
      * visit moves (Thomas up and about, the reindeer, the sleigh, the shovel's clumps, puffs); a standing snowman doesn't.
+     *
+     * Thomas's own window (2.5.1, [own]): while he is on the ground he is drawn in a window of his own, from [ownLeft] to
+     * [ownBottom] on the screen, which takes a click; [ownShown]: it has drawn him once, so the others no longer do
+     * ([elfInOthers]).
      */
     class Scene {
         private val boxes = IntArray(MOST_ACTORS * 4)
@@ -803,6 +992,94 @@ internal object HolidayLayerRules {
 
         /** Thomas overlaps [b], as `Box.intersects` has it. */
         fun thomasIn(b: Box): Boolean = elf && elfLeft < b.right && b.left < elfRight && elfTop < b.bottom && b.top < elfBottom
+
+        /** Thomas is in his own window ([Win.THOMAS]) this frame. */
+        var own = false
+            private set
+        var ownLeft = 0
+            private set
+        var ownTop = 0
+            private set
+        var ownRight = 0
+            private set
+        var ownBottom = 0
+            private set
+        /** His own window has drawn him: the windows he overlaps no longer do. Until then they do, so he never blinks out. */
+        var ownShown = false
+
+        /** Thomas's own window is from [left], [top] to [right], [bottom] on the screen; one with no room is none. */
+        fun own(left: Int, top: Int, right: Int, bottom: Int) {
+            own = right > left && bottom > top
+            ownLeft = left
+            ownTop = top
+            ownRight = right
+            ownBottom = bottom
+        }
+
+        /** Thomas has no window of his own this frame. */
+        fun noOwn() {
+            own = false
+        }
+
+        /** Thomas is drawn by the windows he overlaps, as before 2.5.1: not while his own window has him and has shown him. */
+        val elfInOthers: Boolean get() = elf && !(own && ownShown)
+    }
+
+    /** Thomas's box above (and below) his feet while he jumps: the most of a jump, so the window needn't move for it. */
+    private fun jumpRoom(e: Elf) = if (e.jumping) Elf.JUMP_UP * e.density / 1.5f else 0f
+
+    /**
+     * Fills in [s]'s Thomas from the visit's [e] (null: none, as when he is gone or rides in the sleigh, which draws him):
+     * his box where the painter draws him, whether he naps, and his own window (2.5.1). That is up while he is drawn on the
+     * ground (no lift: walking, standing, an act there, sitting or napping, and a click's jump, whose whole height it holds),
+     * his box grown by [HolidayGeometry.THOMAS_MARGIN_DP] on every side and held inside the screen below the status bar
+     * ([HolidayGeometry.Windows.confetti]); up a side, sliding down one or riding he has none. The visit's frame starts at
+     * the screen's left edge [screenLeft] and the status bar's lower edge, as the snow's does.
+     */
+    fun thomas(s: Scene, e: Elf?, g: HolidayGeometry.Windows?, screenLeft: Int) {
+        val drawn = e?.takeIf { !it.gone && !it.riding }
+        if (drawn == null || g == null) {
+            s.thomas(null)
+            s.noOwn()
+            s.elfNapping = false
+            return
+        }
+        HolidayGeometry.thomas(drawn.x, drawn.y, drawn.density, screenLeft, g.top) { l, t, r, b -> s.thomas(l, t, r, b) }
+        s.elfNapping = drawn.napping
+        if (drawn.lift != 0f) {
+            s.noOwn()
+            return
+        }
+        // In a jump the window holds the whole of it from his feet on the ground, and doesn't move for it.
+        val up = jumpRoom(drawn)
+        val feet = if (up > 0f) drawn.groundY else drawn.y
+        HolidayGeometry.thomasWindow(drawn.x, feet, up, drawn.density, screenLeft, g.top, g.confetti) { l, t, r, b -> s.own(l, t, r, b) }
+    }
+
+    /**
+     * Thomas left his own window (up a side, into the sleigh) while a window that draws him now ([Scene.elfInOthers]) has
+     * not drawn anything yet ([drawn]: the windows that have): his own stays up where it was, drawing him, until that one
+     * has. A window just added shows nothing for a frame or more, and he would blink out meanwhile.
+     */
+    fun lingers(s: Scene, g: HolidayGeometry.Windows, up: Set<Win>, drawn: Set<Win>): Boolean {
+        if (s.own || !s.elf) return false
+        for (w in up) {
+            if (w == Win.THOMAS || w in drawn) continue
+            if (s.thomasIn(boxOf(w, g, s.lights))) return true
+        }
+        return false
+    }
+
+    /**
+     * Where [w] is on [g] (the sides under the lights while [lightsUp]). Thomas's own window moves with him: its place is
+     * the [Scene]'s ([Scene.own]), and here it stands for the screen below the status bar it is held inside.
+     */
+    fun boxOf(w: Win, g: HolidayGeometry.Windows, lightsUp: Boolean): Box = when (w) {
+        Win.LEFT -> g.left(lightsUp)
+        Win.RIGHT -> g.right(lightsUp)
+        Win.GROUND -> g.ground
+        Win.LIGHTS -> g.lights
+        Win.CONFETTI, Win.THOMAS -> g.confetti
     }
 
     /**
@@ -937,12 +1214,17 @@ internal object HolidayLayerRules {
      * The windows up for [s] on [g], put in [into] (emptied first; the layer keeps one): each only while something is drawn
      * in it. Flakes fall in the sides and the band, puffs fly there; the drift is the band's; Thomas and each actor of his
      * acts are in every window they overlap (the sleigh down a side, the snowman in the band); the lights have theirs, and
-     * the sides start under it. While confetti flies its window, the whole screen below the status bar, is the only one and
-     * draws everything: under it, two windows over one point would keep touches from the app below.
+     * the sides start under it. While confetti flies its window, the whole screen below the status bar, is the only one of
+     * those and draws everything: under it, two untouchable windows over one point would keep touches from the app below.
+     *
+     * Thomas on the ground has his own window ([Scene.own], 2.5.1), which takes a click and so passes no touch on: it may
+     * lie over the others, the confetti's too. Once it has shown him ([Scene.ownShown]) he is drawn in it alone, and the
+     * windows he overlaps are not up for him.
      */
     fun up(s: Scene, g: HolidayGeometry.Windows, into: EnumSet<Win>): EnumSet<Win> {
         into.clear()
         if (!s.access || !s.shows) return into
+        if (s.own) into.add(Win.THOMAS)
         if (s.confetti) {
             into.add(Win.CONFETTI)
             return into
@@ -950,9 +1232,10 @@ internal object HolidayLayerRules {
         if (s.lights) into.add(Win.LIGHTS)
         val left = g.left(s.lights)
         val right = g.right(s.lights)
-        if (s.snowLeft || s.thomasIn(left) || s.actorIn(left)) into.add(Win.LEFT)
-        if (s.snowRight || s.thomasIn(right) || s.actorIn(right)) into.add(Win.RIGHT)
-        if (s.snowGround || s.drift || s.thomasIn(g.ground) || s.actorIn(g.ground)) into.add(Win.GROUND)
+        val elf = s.elfInOthers
+        if (s.snowLeft || (elf && s.thomasIn(left)) || s.actorIn(left)) into.add(Win.LEFT)
+        if (s.snowRight || (elf && s.thomasIn(right)) || s.actorIn(right)) into.add(Win.RIGHT)
+        if (s.snowGround || s.drift || (elf && s.thomasIn(g.ground)) || s.actorIn(g.ground)) into.add(Win.GROUND)
         return into
     }
 
@@ -1002,4 +1285,46 @@ internal object HolidayLayerRules {
      */
     fun barSnow(c: HolidayChoices.State, cfg: BarConfig, area: Position, inSeason: Boolean): Boolean =
         c.barSnow && inSeason && !cfg.presenting && !cfg.noAnimations && cfg.items.any { it.type == HolidayItem.type && it.area == area }
+}
+
+/**
+ * A press on Thomas's own window (2.5.1): a click is the pointer going down and up again within the touch slop ([slop],
+ * in px on the screen, since the window moves with him) and before the long-press time ([longPressMs]); a mouse's click
+ * and a finger's tap alike. A drag, a hold, a press of the mouse's other buttons, a second finger and a press the system
+ * takes away come to nothing. Pure, so `PokeGestureTest` holds it; the window's View hands it its events.
+ */
+internal class PokeGesture(private val slop: Float, private val longPressMs: Long) {
+    /** A press is under way that may still be a click. */
+    var armed = false
+        private set
+    private var downX = 0f
+    private var downY = 0f
+    private var downAt = 0L
+
+    /** The pointer went down at [x], [y] (on the screen) at [at] ms; [primary]: a touch, or a mouse's primary button. */
+    fun down(x: Float, y: Float, at: Long, primary: Boolean) {
+        armed = primary
+        downX = x
+        downY = y
+        downAt = at
+    }
+
+    /** It moved: past the slop, or held past the long-press time, it is no click. */
+    fun move(x: Float, y: Float, at: Long) {
+        if (armed && (beyond(x, y) || at - downAt >= longPressMs)) armed = false
+    }
+
+    /** It went up at [x], [y] at [at] ms: true if that was a click. */
+    fun up(x: Float, y: Float, at: Long): Boolean {
+        val click = armed && !beyond(x, y) && at - downAt < longPressMs
+        armed = false
+        return click
+    }
+
+    /** A second pointer went down, or the system took the press away: nothing comes of it. */
+    fun cancel() {
+        armed = false
+    }
+
+    private fun beyond(x: Float, y: Float) = abs(x - downX) > slop || abs(y - downY) > slop
 }
