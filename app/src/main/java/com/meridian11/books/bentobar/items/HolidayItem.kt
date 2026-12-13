@@ -129,8 +129,14 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
     /**
      * `holiday`: the choices and what runs. `holiday stage barsnow|sides|drift|elf|nap|lights|midnight|noaccess`: switches
      * that on (each on top of the last), with the access counted as given in the menu but for `noaccess`; `drift`, `nap`
-     * and `midnight` also stage what only the layer shows ([HolidayRun.staged]). `holiday off` or `holiday stage off`
-     * puts the choices back as they were before the first stage.
+     * and `midnight` also stage what only the layer shows ([HolidayRun.staged]). Thomas's acts likewise (2.5, acts.md):
+     * `deer` (the reindeer drops by), `shovel` (snow down the sides and a drift deep enough in his nearer corner, and he
+     * shovels it), `snowman` (he builds one, in the place of one that stands) and `santa` (Santa comes for him at once);
+     * each switches Thomas on, and starts at the next moment the act may. `holiday off` or `holiday stage off` puts the
+     * choices back as they were before the first stage.
+     *
+     * Those layer-only looks aren't in [stages]: what they change is drawn over other apps, not in the menu, which a stage
+     * there must change (`MenuCompositionTest`).
      */
     override fun debug(args: List<String>): String? = when {
         args.isEmpty() -> said()
@@ -144,7 +150,8 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
             "barsnow" -> { s -> s.copy(barSnow = true) }
             "sides" -> { s -> s.copy(sides = true) }
             "drift" -> { s -> s.copy(sides = true, settle = true) }
-            "elf", "nap" -> { s -> s.copy(elf = true) }
+            "elf", "nap", "deer", "snowman", "santa" -> { s -> s.copy(elf = true) }
+            "shovel" -> { s -> s.copy(elf = true, sides = true, settle = true) }
             "lights" -> { s -> s.copy(lights = true) }
             "midnight" -> { s -> s.copy(confetti = true) }
             // The menu says the access is missing whatever is on.
@@ -165,7 +172,7 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
         beforeStaging = null
     }
 
-    private val LAYER_LOOKS = setOf("drift", "nap", "midnight")
+    private val LAYER_LOOKS = setOf("drift", "nap", "midnight", "deer", "shovel", "snowman", "santa")
 
     private fun said(): String {
         val s = HolidayChoices.state.value

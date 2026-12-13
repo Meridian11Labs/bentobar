@@ -1,10 +1,12 @@
 package com.meridian11.books.bentobar.bar
 
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Where the holiday effects' windows go (docs/design/2.4/holiday.md, "Windows" and "The ground"), and what the window
@@ -77,9 +79,28 @@ internal object HolidayGeometry {
     }
 
     /**
+     * How far a character is drawn around its point, in the board's px (1.5 per dp), facing right and untilted: [left]
+     * and [top] are below 0. The painter draws nothing outside it (`HolidayPaintTest` holds it to that), and skips a
+     * character whose reach lies outside a window's canvas.
+     */
+    class Reach(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    /**
+     * Thomas around his feet: his hat, an arm raised, a nap's z's, the shovel's blade and its scoop of snow reaching out
+     * ahead of him (or behind, as he flicks it), and the "!" popping over his head (60 px up, 8 px round at its biggest).
+     */
+    val THOMAS = Reach(-36f, -70f, 36f, 6f)
+    /** A reindeer around its hooves: its tail and hind legs flying back, its antlers and a puff of breath, its nose. */
+    val DEER = Reach(-26f, -53f, 30f, 3f)
+    /** Santa's sleigh around its runners' middle: the sack behind him, his hat, the runner's curl ahead; Thomas riding. */
+    val SLEIGH = Reach(-36f, -59f, 34f, 3f)
+    /** A snowman around the middle of its foot: its arms, the carrot, the scarf's end, the hat tilting as it melts. */
+    val SNOWMAN = Reach(-20f, -60f, 20f, 3f)
+
+    /**
      * Thomas's box on the screen, with his feet at [x], [feetY] in the effects' frame (the screen's left edge [screenLeft],
-     * the status bar's lower edge [top]): as far as he is ever drawn, his hat, a raised arm and a nap's z's
-     * (`HolidayPaint.elf` skips him outside it). A window he overlaps draws him.
+     * the status bar's lower edge [top]): as far as he is ever drawn ([THOMAS]; `HolidayPaint.elf` skips him outside it).
+     * A window he overlaps draws him.
      */
     fun thomas(x: Float, feetY: Float, density: Float, screenLeft: Int, top: Int): Box =
         thomas(x, feetY, density, screenLeft, top) { l, t, r, b -> Box(l, t, r, b) }
@@ -89,8 +110,92 @@ internal object HolidayGeometry {
         val k = density / 1.5f
         val sx = screenLeft + x
         val sy = top + feetY
-        return edges(floor(sx - 26f * k).toInt(), floor(sy - 66f * k).toInt(), ceil(sx + 26f * k).toInt(), ceil(sy + 6f * k).toInt())
+        return edges(floor(sx + THOMAS.left * k).toInt(), floor(sy + THOMAS.top * k).toInt(),
+            ceil(sx + THOMAS.right * k).toInt(), ceil(sy + THOMAS.bottom * k).toInt())
     }
+
+    /**
+     * The box on the screen of a character drawn at [x], [y] of the effects' frame, as far as [reach], facing [facing] and
+     * turned by [tilt] rad (a reindeer of the sleigh's team on its swoop), its edges handed to [edges]: the painter's
+     * frame is `translate(x, y)`, `scale(facing · k, k)`, `rotate(tilt)`, so each corner of the reach is turned, mirrored
+     * and scaled, and the box holds all four.
+     */
+    inline fun <T> actor(
+        x: Float, y: Float, facing: Int, tilt: Float, density: Float, reach: Reach, screenLeft: Int, top: Int,
+        edges: (Int, Int, Int, Int) -> T,
+    ): T {
+        val k = density / 1.5f
+        val c = cos(tilt)
+        val s = sin(tilt)
+        var lo = Float.MAX_VALUE
+        var hi = -Float.MAX_VALUE
+        var up = Float.MAX_VALUE
+        var down = -Float.MAX_VALUE
+        for (i in 0 until 4) {
+            val lx = if (i and 1 == 0) reach.left else reach.right
+            val ly = if (i and 2 == 0) reach.top else reach.bottom
+            val wx = facing * k * (lx * c - ly * s)
+            val wy = k * (lx * s + ly * c)
+            lo = min(lo, wx)
+            hi = max(hi, wx)
+            up = min(up, wy)
+            down = max(down, wy)
+        }
+        val sx = screenLeft + x
+        val sy = top + y
+        return edges(floor(sx + lo).toInt(), floor(sy + up).toInt(), ceil(sx + hi).toInt(), ceil(sy + down).toInt())
+    }
+
+    /**
+     * A rein from [ax], [ay] to [bx], [by] of the effects' frame, its edges handed to [edges]: it sags 3 board px under its
+     * lower end, and its line is a board px wide at most.
+     */
+    inline fun <T> rein(
+        ax: Float, ay: Float, bx: Float, by: Float, density: Float, screenLeft: Int, top: Int, edges: (Int, Int, Int, Int) -> T,
+    ): T {
+        val k = density / 1.5f
+        return edges(floor(screenLeft + min(ax, bx) - k).toInt(), floor(top + min(ay, by) - k).toInt(),
+            ceil(screenLeft + max(ax, bx) + k).toInt(), ceil(top + max(ay, by) + REIN_SAG * k + k).toInt())
+    }
+
+    /** A rein sags this far under its lower end, in the board's px. */
+    const val REIN_SAG = 3f
+
+    /** The sleigh's reins: one from its dash to the near reindeer's harness, one from there to the lead's. */
+    const val REINS = 2
+
+    /**
+     * The sleigh's rein [i] (0: from its dash to the near reindeer's harness, 1: from that harness to the lead's), its two
+     * ends in the effects' frame handed to [ends] as ax, ay, bx, by: each a point of its team member's frame, turned with
+     * it.
+     */
+    inline fun <T> reinEnds(sl: Sleigh, i: Int, ends: (Float, Float, Float, Float) -> T): T {
+        val k = sl.density / 1.5f
+        val a = if (i == 0) sl.body else sl.near
+        val b = if (i == 0) sl.near else sl.lead
+        val alx = if (i == 0) DASH_X else HARNESS_FRONT_X
+        val aly = if (i == 0) DASH_Y else HARNESS_Y
+        return ends(teamX(a, sl.heading, k, alx, aly), teamY(a, k, alx, aly), teamX(b, sl.heading, k, HARNESS_X, HARNESS_Y),
+            teamY(b, k, HARNESS_X, HARNESS_Y))
+    }
+
+    /** The box on the screen of the sleigh's rein [i] ([reinEnds]), its edges handed to [edges]. */
+    inline fun <T> rein(sl: Sleigh, i: Int, screenLeft: Int, top: Int, edges: (Int, Int, Int, Int) -> T): T =
+        reinEnds(sl, i) { ax, ay, bx, by -> rein(ax, ay, bx, by, sl.density, screenLeft, top, edges) }
+
+    /** Where a point given in the frame of one of the sleigh's team ([lx], [ly], board px) lies, across... */
+    fun teamX(p: Sleigh.Place, heading: Int, k: Float, lx: Float, ly: Float): Float =
+        p.x + heading * k * (lx * cos(p.tilt) - ly * sin(p.tilt))
+
+    /** ...and down. */
+    fun teamY(p: Sleigh.Place, k: Float, lx: Float, ly: Float): Float = p.y + k * (lx * sin(p.tilt) + ly * cos(p.tilt))
+
+    /** The reins' ends in the team's frames: the sleigh's dash, and the near reindeer's harness, back and front. */
+    const val DASH_X = 23f
+    const val DASH_Y = -13f
+    const val HARNESS_X = 3.3f
+    const val HARNESS_FRONT_X = 9f
+    const val HARNESS_Y = -21f
 
     /**
      * The taskbar where it rests: a system window along the screen's bottom edge, a quarter of the screen tall at the
