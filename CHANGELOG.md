@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.5.1 (2026-12-13)
+
+- **Thomas takes a click** (docs/design/2.5/thomas.md, "2.5.1: a click on Thomas"): while he walks or stands on the
+  ground, a click or a tap on him makes him turn round, jump or get his shovel out, in turn (`Visit.poke`, `Poke`;
+  `Visit.pokeable` says when a click does something: not up a side, mid-jump, during an act or going home). A sixth
+  effects window, "BentoBar Thomas", Thomas's box grown by 8 dp and moved with him, is the one that takes touches;
+  the rule the layer holds is now that no two untouchable windows overlap. The pointer is a hand over him while a
+  click would do something. `./bento debug holiday poke` pokes as a click would.
+- **The game is hidden** (docs/design/2.5/game.md): Holiday cheer's menu line and the button in its options are gone,
+  and no text the app shows names it (`GameHiddenTest`). `game/`, its tests, `strings_game.xml` and the activity (not
+  exported) stay as they were, and `holiday_play` is kept, unused, for when it comes back. A debug build's
+  `./bento debug holiday game` opens it. About › Privacy's Holiday cheer paragraph (`holiday_privacy`) and the README
+  drop the game and say that only Thomas takes a click or a tap.
+- **An Undo keeps the Allow.** `Undo.Kept.asked` is `HolidayChoices.asked` from before the change, and `Undo.undo`
+  sets it again when its step brings Holiday cheer back into the layout (the options' Undo, Ctrl+Z, a removed area's
+  Undo), so an Allow pressed before the removal still switches snow down the sides and Thomas on once the access is
+  given. A removal that is not undone still forgets it (`Store.update`), and so does an Undo that takes the item out.
+- **The game's job bar** (hidden with the game): `JobBarRules` gets `JobForm.STACKED`, the name and the count under the
+  disc, between the named row and the counts alone, measured as the others are; the end button's words give way
+  before the names do (`BARE_SIDE`, `BARE`), and the counts alone show only where not even the stacked names fit
+  beside its symbol. At 1x the names show from 640 dp (up to 2.5.0 the counts alone below about 980); `GameScreenTest`
+  holds the form at 640, 760 and 900 dp at 1x and at 2x, with nothing cut.
+
 ## 2.5.0 (2026-12-12)
 
 - **Thomas's acts** (docs/design/2.5/acts.md): a reindeer that chases him up a side, shovelling the drift, a snowman
