@@ -124,3 +124,57 @@ visits, which is off by default). The game keeps which levels are done, on this 
   with the mouse and with touch; progress kept across a restart.
 - A fresh install: adding Holiday cheer turns to its options with Allow; allowing switches on snow down the sides and
   Thomas.
+
+## As built
+
+Where 2.5.0 differs from this file, `acts.md` and `game.md`, one line each.
+
+**Thomas's acts, the rules (`bar/`)**
+
+- The act clocks, the one-act rule, the four acts' phase machines, `goHome` and `stage` are `bar/VisitRules.kt`'s
+  `Visit` (with `Act`, `Tricks` and `Drift`), not `ElfRules.kt`, which keeps his round, his poses and the moves the
+  visit tells him.
+- `Elf.goHome` brings him down from a side (or up from a sit or a nap) and leaves him `ready` for the sleigh; he no
+  longer walks off a side by himself.
+- The sleigh's way out is shifted outward from the swoop in (by `heading · max(0, heading · (lead − foot))`), so the
+  team always leads it.
+- A stopped sleigh keeps its stop when the ground moves (the prototype let it drift).
+- A staged snowman (`holiday stage snowman`) replaces one that stands, so the stage always shows a build.
+- The build takes about 17.7 s from the first ball to the end of admiring, plus his walk to it ("about 19 s" counts
+  part of the walk).
+
+**The ask (`items/`, `ui/`)**
+
+- The library turns to the options for every type with an access missing now (`BarEdit.turnsToOptions`), as `acts.md`
+  words it: Mirror, Focus, Brightness and Notification icons turn too, not only Holiday cheer.
+- A keyboard on the library's + goes to the new row when the panel turns (the + leaves with the library).
+- `afterAllow` is also applied in `HolidayItem.askAccess` (the item's sample every 5 s in the season, and the menu
+  opening), so access given while the settings window is shut switches the effects on before the layer reads it.
+- Unticking Thomas switches him off at once, as in 2.4: the line says "Going home" unticked while the sleigh comes;
+  only a visit whose time ran out stays ticked until the sleigh has gone.
+- The options' notice takes its words through three `ItemType` hooks, `explain`, `allow` and `onAllow`, so
+  `ItemOptions` names no type.
+- The tricks' symbols: `Sym.AVG_PACE` (the reindeer), `Sym.HANDYMAN` (the shovel), `Sym.SEVERE_COLD` (the snowman).
+- `holiday stage noaccess` no longer switches the lights on: the ask shows whatever is on.
+
+**Play with Thomas (`game/`)**
+
+- `GameActivity.open` starts the window from the context it is given, with `FLAG_ACTIVITY_NEW_TASK`, not through
+  `Env.launch` (whose application is the first one made, a stale one in tests).
+- There is no `GameLoop` or `GameView`: the frame loop is `withInfiniteAnimationFrameNanos` in `GameScreen.kt`'s
+  `GameWindow`, not a Choreographer callback; the drawing is `GamePaint.kt` on a Compose `Canvas`; `GameSession`,
+  `GameKeys`, `GameEffects` and `GameModel` are in `GameActivity.kt`.
+- The keys are taken in `GameActivity.dispatchKeyEvent`, press and release, before any view, and the content's root
+  holds the focus: otherwise the first Space out of touch mode only focused the header's Start.
+- Space after a round's end does nothing; Enter presses the end card's focused button.
+- A key with Ctrl, Alt or Meta held is not the game's, and a held key's repeats do nothing.
+- The window's widths count in text sizes above the standard one, as `windowLayout` does; the header is one row, with
+  the tools' keycaps, from 1000 dp, and two rows below that.
+- The level list's tiles say "Level N" over the level's name, not "N · name" (there is no string for that).
+- The window follows the settings window's palette in light and in dark; the design shows only light.
+- The plurals' arguments are positional (`%1$d`) where the strings table writes `%d`.
+- "Enough are home" shows while `home >= need` and someone is still about or yet to drop, so not as the round ends.
+- `GameLevelsTest` plays the prototype's scripted moves as they are: level 2 builds twice and level 4 makes two
+  climbers, where the level table names one; both still win.
+- The window's Compose tests are in `compose.game` (`GameScreenTest`, `GameKeysTest`), since the Compose test task
+  runs only `compose.*`.
