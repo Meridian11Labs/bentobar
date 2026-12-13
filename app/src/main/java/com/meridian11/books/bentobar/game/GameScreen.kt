@@ -556,6 +556,8 @@ private fun Tile(s: GameSession, i: Int, finished: Boolean, modifier: Modifier) 
 // The job bar's texts, as drawn and as measured for its form (a keycap's as `Keycap` draws it).
 private val nameStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.type.strong.copy(fontSize = 15.sp)
 private val countStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.type.small
+private val labelStyle: TextStyle @Composable @ReadOnlyComposable
+    get() = Bento.type.small.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
 private val smallCountStyle: TextStyle @Composable @ReadOnlyComposable
     get() = Bento.type.help.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
 private val endStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.type.strong.copy(fontSize = 14.5.sp)
@@ -563,8 +565,8 @@ private val keyStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.ty
 
 /**
  * The job bar's form in a bar [width] wide ([JobBarRules]): what each of its parts needs, measured from the widest text
- * it can show at the text size in use (every job's name, "None here" and every count a level can give, both of the end
- * button's words), so the form stays as a count goes down or the end button asks again.
+ * it can show at the text size in use (every job's name, beside the disc and under it, "None here" and every count a
+ * level can give, both of the end button's words), so the form stays as a count goes down or the end button asks again.
  */
 @Composable
 private fun jobBarForm(width: Dp): JobBarRules.Form {
@@ -577,20 +579,22 @@ private fun jobBarForm(width: Dp): JobBarRules.Form {
     val name = nameStyle
     val count = countStyle
     val small = smallCountStyle
+    val label = labelStyle
     val end = endStyle
     val key = keyStyle
-    val needs = remember(measurer, density, names, counts, ends, name, count, small, end, key) {
+    val needs = remember(measurer, density, names, counts, ends, name, count, small, label, end, key) {
         fun widest(texts: List<String>, style: TextStyle): Float =
             with(density) { texts.maxOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }.toDp().value }
-        JobBarRules.needs(name = max(widest(names, name), widest(counts, count)), key = widest(keys, key), small = widest(counts, small),
-            end = widest(ends, end))
+        JobBarRules.needs(name = max(widest(names, name), widest(counts, count)), key = widest(keys, key), label = widest(names, label),
+            small = widest(counts, small), end = widest(ends, end))
     }
     return JobBarRules.form(width.value - 2 * JobBarRules.PAD, needs)
 }
 
 /**
  * The five job buttons and "Let them all go home", in the form the bar's room holds ([jobBarForm]): names and keycaps,
- * names, or the counts alone with the name in what each says; the end button's words go last.
+ * names, the name and the count under the disc, or the counts alone with the name in what each says; the end button's
+ * words go before the names do.
  */
 @Composable
 private fun JobBar(s: GameSession) {
@@ -615,7 +619,7 @@ private fun JobBar(s: GameSession) {
                 .background(if (confirm) c.soft else c.surface, RoundedCornerShape(12.dp))
                 .clickable(interaction, indication = null, enabled = s.phase == Phase.PLAY, role = Role.Button) { s.endRound() }
                 .semantics { if (!named) contentDescription = label }
-                .padding(horizontal = if (named) JobBarRules.END_SIDE.dp else Space.m),
+                .padding(horizontal = if (named) JobBarRules.END_SIDE.dp else JobBarRules.BARE_SIDE.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JobBarRules.END_GAP.dp)) {
                 PathIcon(ICON_HOME, if (s.phase == Phase.PLAY) c.primary else c.ink3, JobBarRules.END_SYMBOL.dp)
                 if (named) Text(label, style = endStyle, color = if (s.phase == Phase.PLAY) c.primary else c.ink3, maxLines = lines())
@@ -625,8 +629,8 @@ private fun JobBar(s: GameSession) {
 }
 
 /**
- * One job's button: its disc and symbol, and as [form] has it its name and how many are left and its key, or the count
- * alone (its name in what it says); the chosen one stands out.
+ * One job's button: its disc and symbol, and as [form] has it its name and how many are left and its key, the name and
+ * the count under the disc, or the count alone (its name in what it says); the chosen one stands out.
  */
 @Composable
 private fun JobButton(s: GameSession, job: Job, left: Int, key: String, form: JobForm, modifier: Modifier) {
@@ -649,10 +653,11 @@ private fun JobButton(s: GameSession, job: Job, left: Int, key: String, form: Jo
     val circle = @Composable {
         Box(Modifier.size(JobBarRules.DISC.dp).background(disc, CircleShape), contentAlignment = Alignment.Center) { PathIcon(JOB_ICONS.getValue(job), ink, 22.dp) }
     }
-    if (form == JobForm.COUNTS) {
+    if (form == JobForm.COUNTS || form == JobForm.STACKED) {
         Column(base.padding(horizontal = JobBarRules.COUNTED_SIDE.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
             circle()
+            if (form == JobForm.STACKED) Text(name, style = labelStyle, color = if (chosen) c.accent else c.ink, maxLines = lines())
             Text(count, style = smallCountStyle, color = c.ink3, maxLines = lines())
         }
         return

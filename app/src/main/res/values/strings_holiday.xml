@@ -69,8 +69,9 @@
     <string name="holiday_lights">String lights</string>
     <string name="holiday_confetti">Confetti at midnight</string>
     <string name="holiday_confetti_detail">New Year\'s Eve</string>
-    <!-- The menu's line that opens the game, To the sleigh, in a window of its own. -->
-    <string name="holiday_play">Play with Thomas</string>
+    <!-- The menu's line that opened the game, To the sleigh, in a window of its own. Shown nowhere since 2.5.1, which hides
+         the game (docs/design/2.5/game.md); kept with the hidden game for when it comes back. -->
+    <string name="holiday_play" tools:ignore="UnusedResources">Play with Thomas</string>
     <!-- While Android hasn't given Display over other apps: the first line of the menu and of the item's options, with Allow. -->
     <string name="holiday_ask">Snow down the sides, Thomas the elf, string lights and confetti draw over the edges of other apps, so Android asks you to allow that once.</string>
     <!-- %1$s: the season's last day as the device writes it ("January 6"). -->
@@ -93,7 +94,7 @@
     <string name="holiday_lights_warm">Warm white</string>
     <string name="holiday_lights_mint">BentoBar mint</string>
     <!-- About › Privacy, item by item. -->
-    <string name="holiday_privacy">Holiday cheer draws snow down the sides, Thomas the elf and his visitors, string lights and confetti over the edges of other apps, with Android\'s Display over other apps access, which it asks for when you add the item, and in its menu while the access is missing. They take no click or touch and read nothing on the screen. While one of them is up, Android shows its own silent notification, BentoBar is displaying over other apps. Which of them you switch on stays on this device: not in your layout, a copied layout or a backup. Play with Thomas, its game, is a window of its own that needs no access and keeps only which of its levels you finished, on this device. Nothing is sent.</string>
+    <string name="holiday_privacy">Holiday cheer draws snow down the sides, Thomas the elf and his visitors, string lights and confetti over the edges of other apps, with Android\'s Display over other apps access, which it asks for when you add the item, and in its menu while the access is missing. Only Thomas takes a click or a tap, and only while he walks or stands: it makes him turn around, jump or shovel; while he is busy, a click on him reaches the app beneath, as it does everywhere else. Nothing else of them takes one, and they read nothing on the screen. While one of them is up, Android shows its own silent notification, BentoBar is displaying over other apps. Which of them you switch on stays on this device: not in your layout, a copied layout or a backup. Nothing is sent.</string>
     <!-- %1$s: the season's last day as the device writes it ("January 6"). -->
     <string name="holiday_options_note">These belong to this device: a layout copied to another one turns nothing on. Effects pause while an app is full screen or a panel is open, in Presenting mode and with No animations; removing the item ends them, and the season ends on %1$s.</string>
 </resources>

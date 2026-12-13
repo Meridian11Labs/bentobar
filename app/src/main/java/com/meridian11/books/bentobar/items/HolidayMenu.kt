@@ -16,8 +16,6 @@ import com.meridian11.books.bentobar.data.HolidayChoices.ElfFor
 import com.meridian11.books.bentobar.data.HolidayChoices.Lights
 import com.meridian11.books.bentobar.data.HolidayChoices.SnowFor
 import com.meridian11.books.bentobar.data.Store
-import com.meridian11.books.bentobar.game.GameActivity
-import com.meridian11.books.bentobar.ui.BentoButton
 import com.meridian11.books.bentobar.ui.ChoiceLabel
 import com.meridian11.books.bentobar.ui.ChoiceRow
 import com.meridian11.books.bentobar.ui.MenuCard
@@ -26,7 +24,6 @@ import com.meridian11.books.bentobar.ui.MenuNote
 import com.meridian11.books.bentobar.ui.MenuSegment
 import com.meridian11.books.bentobar.ui.Motion
 import com.meridian11.books.bentobar.ui.OptionHelp
-import com.meridian11.books.bentobar.ui.Space
 import com.meridian11.books.bentobar.ui.SwitchRow
 import com.meridian11.books.bentobar.ui.rememberTick
 import com.meridian11.books.bentobar.util.Sym
@@ -42,8 +39,8 @@ private val TRICKS = 18.dp
  * sides has its time left, how much, settling and (while there is a drift) a sweep under it; Thomas his time left (or
  * "Going home" while Santa comes for him) and, while he is on, his three tricks under him. Without "Display over other
  * apps" the ask and its Allow come first, whatever is on, in the device's colors; with No animations or while presenting
- * the effects are paused, their lines dimmed, and a note says why. Play with Thomas is the last line before the note, all
- * season: it closes the menu and opens the game's window (`GameActivity`).
+ * the effects are paused, their lines dimmed, and a note says why. The game has no line here: it is hidden from 2.5.1
+ * (docs/design/2.5/game.md), and only a debug build's hook opens it.
  */
 @Composable
 internal fun HolidayMenu(host: MenuHost) {
@@ -119,11 +116,6 @@ internal fun HolidayMenu(host: MenuHost) {
             enabled = on, checked = s.confetti) {
             choose { it.copy(confetti = !it.confetti) }
         }
-        // The game, all season, whatever is on or paused: it is a window of its own, not an effect.
-        if (HolidayItem.offered(HolidayItem.clock())) MenuEntry(Sym.SPORTS_ESPORTS, stringResource(R.string.holiday_play)) {
-            host.close()
-            GameActivity.open(context)
-        }
         MenuNote(stringResource(R.string.holiday_note, HolidayText.lastDay(t)))
     }
 }
@@ -137,7 +129,7 @@ private fun amounts() = listOf(
 
 /**
  * The same choices in the item's options, on the window's own rows, after Show as; Thomas's three tricks always, under
- * "Thomas visits for", each with a line of help. The line for a missing "Display over other apps" is the options' own,
+ * "Thomas visits for", each with a line of help. No button for the game, which is hidden (see [HolidayMenu]). The line for a missing "Display over other apps" is the options' own,
  * above, in Holiday cheer's words ([HolidayItem.wantsNow] says when, [HolidayItem.explain] what).
  */
 @Composable
@@ -171,9 +163,5 @@ internal fun HolidayOptions() {
         Lights.MINT to stringResource(R.string.holiday_lights_mint),
     ), s.lightColors) { c -> choose { it.copy(lightColors = c) } }
     SwitchRow(stringResource(R.string.holiday_confetti), s.confetti) { on -> choose { it.copy(confetti = on) } }
-    if (HolidayItem.offered(HolidayItem.clock())) {
-        val context = LocalContext.current
-        BentoButton(stringResource(R.string.holiday_play), { GameActivity.open(context) }, Modifier.padding(vertical = Space.s), icon = Sym.SPORTS_ESPORTS)
-    }
     OptionHelp(stringResource(R.string.holiday_options_note, HolidayText.lastDay(t)))
 }

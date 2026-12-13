@@ -245,7 +245,8 @@ learned the hard way" says why. Run it again on every new draft.
   is up. Touches pass through the snow to an app at the screen's edge, and through its corners where the lights meet
   the sides. Play Protect quiet after a night with snow on. The frame cost (`dumpsys gfxinfo`, battery) with Heavy snow
   and Thomas. Taking the access back while snow falls leaves no window and no crash (one log line). The windows are
-  absent from `./bento debug windows`, and `./bento debug holiday-layer` names what is up. Android's own silent
+  absent from `./bento debug windows` (all but "BentoBar Thomas", which takes touches: 2.5.1), and `./bento debug
+  holiday-layer` names what is up. Android's own silent
   notification "BentoBar is displaying over other apps" is there while an effect's window is up and gone with the last
   one (with Thomas home, the lights off and the drift melted). The bare desktop with the taskbar hidden shows the
   effects; a full-screen app with a popup of its own on top hides them. On a display of 90 or 120 Hz `holiday-layer`
@@ -267,9 +268,29 @@ learned the hard way" says why. Run it again on every new draft.
   library's + and by a drop turns to its options, which start with the ask and Allow; the bar's menu leads with the
   same; allowing it there switches on snow down the sides and Thomas, while allowing from Setup's row switches nothing
   on. Mirror, Focus, Brightness and Notification icons added without their access turn to their options too.
-- **Play with Thomas.** Opens from the menu and from the item's options in a window of its own beside the settings
-  window, titled "To the sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons show
-  their names and keycaps, their names, or their counts alone as the bar's room holds them), in light and dark; pauses when it loses the focus and goes on only with Space or Go on;
+- **Holiday cheer 2.5.1: a click on Thomas.** On a Googlebook, with the mouse (and the touchpad) and on the touch
+  screen: a click or a tap on Thomas walking or standing makes him turn around, the next jump, the next get his shovel
+  out (over a deep drift ahead, the shovel act; else three scoops where he stands), then around again; a drag and a
+  long press on him do nothing, and so does a click mid-jump. The pointer over him is the hand while a click would do
+  something, and the plain one mid-jump. While he is busy (an act, sitting, napping, Santa on his way), up a side or
+  at a side's foot he has no window of his own: a click on him reaches the app under him, and `holiday-layer` says
+  `thomas=down`. A click on the taskbar beside him, and on an app just beside his window, still reaches it, with snow
+  falling. The window keeps up with him: no lag or flicker as he walks (taskbar shown and auto-hidden), as he climbs a
+  side and comes down again, as he jumps, as he starts an act and ends it (handed to the band and back), and as the
+  band's window comes when the first flake reaches it (he stays in front of the drift). `./bento debug windows` lists
+  "BentoBar Thomas" while he walks and the bar stays as it was (no effect hides for it as if a panel were open);
+  `./bento debug holiday-layer` gives `thomas=` and `pokeable=`; `./bento debug holiday poke` clicks him. Where he
+  walks: a mouse wheel and a two-finger scroll with the pointer resting on his path still scroll the app (between his
+  passes); with the taskbar auto-hidden, the pointer at the bottom edge over him still reveals it, and a swipe up from
+  the bottom edge over him still works; a freeform window's bottom resize edge with him under it still resizes
+  (between his passes). Play Protect and Safety Center quiet (`dumpsys safety_center`) after a night with Thomas
+  visiting "until I send him home" and snow on. The cost while he walks: the frame cost (`dumpsys gfxinfo`), as
+  before, and system_server's CPU (`dumpsys cpuinfo` or `top`) beside a minute without him; TalkBack on, nothing is
+  said as he walks.
+- **Play with Thomas** (hidden since 2.5.1). Neither Holiday cheer's menu nor its options name it or open it. In a
+  debug build `./bento debug holiday game` opens it in a window of its own beside the settings window, titled "To the
+  sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons show
+  their names and keycaps, their names, their names under the disc or their counts alone as the bar's room holds them), in light and dark; pauses when it loses the focus and goes on only with Space or Go on;
   levels 1 to 3 won with the mouse and with touch; the hand cursor over an elf that would take the job; the keys (1 to
   5, Space, F, R) act once from the first press, also after a tap; the caption on the header's ground; the frame cost
   while a round runs (`dumpsys gfxinfo`); the finished levels kept across a restart.

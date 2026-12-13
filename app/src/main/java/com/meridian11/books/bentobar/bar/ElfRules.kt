@@ -24,6 +24,9 @@ import kotlin.math.sin
  * runs his round waits, and it goes on with the leg it left. A bare Elf only walks his round, and once sent home he
  * waits where he is: what happens then is the visit's.
  *
+ * Since 2.5.1 a click on him can turn him round ([turnRound]: the round goes on from a walk the way he then faces) or
+ * make him jump where he stands ([jump]: his round waits for it and goes on as it was); the visit says when.
+ *
  * The frame is the layer's: x from the screen's left edge ([screenW] wide), y from the status bar's lower edge, in px.
  * [climbH] is the sides' height from there down to the screen's bottom, which the climbs are measured on; his hat never
  * goes above its top. The board was drawn for 1.5 px per dp, so every length and speed of it is taken times
@@ -220,6 +223,17 @@ class Elf(val screenW: Float, val climbH: Float, val density: Float) {
     internal var ready = false
         private set
 
+    /** Seconds into a click's jump, or -1 with none: his round waits meanwhile ([jump]). */
+    private var jumped = -1f
+    /** What is left of the stand a click's turn begins with ([turnRound]): his round waits meanwhile. */
+    private var turning = 0f
+
+    /** In a click's jump: off the ground by [hop], his round waiting. */
+    internal val jumping: Boolean get() = jumped >= 0f
+
+    /** A click's jump or turn is under way: no act starts meanwhile. */
+    internal val tricking: Boolean get() = jumped >= 0f || turning > 0f
+
     private class Leg(val act: Pose, val to: Float = 0f, val side: Int = 0, val hold: Float = 0f)
 
     /** The round. A walk's [Leg.to] is an x; a climb's a share of [climbH] from the top his feet stop at. */
@@ -268,6 +282,8 @@ class Elf(val screenW: Float, val climbH: Float, val density: Float) {
         shovel.putAway()
         bubble = -1f
         hop = 0f
+        jumped = -1f
+        turning = 0f
         aiming = false
         look = 0f
         waving = false
@@ -285,6 +301,8 @@ class Elf(val screenW: Float, val climbH: Float, val density: Float) {
         x = screenW * NAP_SPOT
         lift = 0f
         hop = 0f
+        jumped = -1f
+        turning = 0f
         dir = 1
         facing = 1
         leg = plan.indexOfFirst { it.act == Pose.NAP }
@@ -325,8 +343,35 @@ class Elf(val screenW: Float, val climbH: Float, val density: Float) {
         if (groundMoving && lift == 0f && !riding && pose != Pose.HOP && !gone) pose = Pose.SLIDE
     }
 
-    /** His round, by [dt]; true as a walk leg starts (when the shovel may come out). */
+    /**
+     * His round, by [dt]; true as a walk leg starts (when the shovel may come out). A click's jump, then what is left of a
+     * turn's stand, come first: the round waits for them, and goes on with the time they leave.
+     */
     internal fun follow(dt: Float): Boolean {
+        var left = dt
+        if (jumped >= 0f) {
+            jumped += left
+            if (jumped < JUMP_S) {
+                pose = Pose.HOP
+                hop = JUMP_UP * k * sin(PI.toFloat() * jumped / JUMP_S)
+                return false
+            }
+            left = jumped - JUMP_S
+            jumped = -1f
+            hop = 0f
+        }
+        if (turning > 0f) {
+            pose = Pose.STAND
+            turning -= left
+            if (turning > 0f) return false
+            left = -turning
+            turning = 0f
+        }
+        return round(left)
+    }
+
+    /** The leg he is on, by [dt]; true as a walk leg starts. */
+    private fun round(dt: Float): Boolean {
         val p = plan[leg]
         when (p.act) {
             Pose.WALK -> if (walkTo(p.to, dt)) return next()
@@ -363,6 +408,40 @@ class Elf(val screenW: Float, val climbH: Float, val density: Float) {
                 if (risen >= UP_S) ready = true
             }
         }
+    }
+
+    // ---- A click (2.5.1): the visit says when ----------------------------------------------------------------------------
+
+    /**
+     * A click turns him round where he is: facing the other way at once, he stands for [TURN_S] and walks on that way.
+     * His round goes on from its next walk leg, in its order from the one he is on, whose target lies the way he now
+     * faces from where he is; the legs after that walk follow as ever. At a side's foot, facing that side, no walk goes
+     * that way: he climbs it.
+     */
+    internal fun turnRound() {
+        val way = -facing
+        var to = -1
+        for (i in plan.indices) {
+            val j = (leg + i) % plan.size
+            val p = plan[j]
+            if (p.act == Pose.WALK && (p.to - x) * way > CLOSE) {
+                to = j
+                break
+            }
+        }
+        if (to < 0) to = plan.indexOfFirst { it.act == Pose.CLIMB && it.side == way }
+        leg = to
+        held = 0f
+        dir = way
+        facing = way
+        pose = Pose.STAND
+        turning = TURN_S
+    }
+
+    /** A click's jump where he stands: up [JUMP_UP] and down again over [JUMP_S], smoothly, in his hop's pose. */
+    internal fun jump() {
+        jumped = 0f
+        pose = Pose.HOP
     }
 
     // ---- The moves a visit's acts are made of --------------------------------------------------------------------------
@@ -560,6 +639,11 @@ class Elf(val screenW: Float, val climbH: Float, val density: Float) {
         /** The sleigh's seat, above the ground; and the hop's arc into it. */
         const val SEAT_UP = 13f
         const val HOP_UP = 20f
+        /** A click's jump: this high, over this long. */
+        const val JUMP_UP = 22f
+        const val JUMP_S = 0.55f
+        /** A click's turn: he stands this long, facing the other way, before he walks on. */
+        const val TURN_S = 0.25f
 
         // His stride's pace, in rad a second (the walk's at his walking speed).
         const val WALK_PACE = 8f

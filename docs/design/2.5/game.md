@@ -1,5 +1,9 @@
 # Play with Thomas: the game ("To the sleigh")
 
+**Hidden from 2.5.1:** nothing in the app opens it (Holiday cheer's menu line and the button in its options are gone,
+and no text names it); the code, its tests, its texts and its window stay as they are, and a debug build's hook opens
+it: `./bento debug holiday game`.
+
 Part of BentoBar 2.5 (`docs/design/2.5/thomas.md`). The design board's prototype ("10 · Play with Thomas: the game")
 plays these rules number for number; this file is the spec. Decided on top of the design: the title is **To the
 sleigh**; the game goes with Holiday cheer's season (its menu line and the line in the item's options are there only
@@ -613,8 +617,13 @@ over the settings window. Suggested minimum 640 x 520 dp.
   the smaller of width/160 and height/90.
 - **Job bar** (88 dp): five job buttons (186 x 64 dp: a 40 dp disc with the job's symbol, the name, "4 left" or "None
   here", the keycap; the chosen one white with a 2 dp teal edge, its disc teal), then **Let them all go home** at the
-  end. Below 760 dp the job buttons drop their keycaps; below 640 dp they show the disc and the count only (with the
-  name as their content description), and the end button its symbol.
+  end. As built (2.5.1, `game/JobBarRules.kt`), the bar takes the first form its room holds, measured from the widest
+  text each part can show at the text size in use: names and keycaps, then names, beside the end button's words; then
+  stacked, the name and the count under the disc (13 sp), beside the words and else beside the end button's symbol alone
+  (the end button's words give way before the names do); only where not even that fits, the disc and the count alone
+  (with the name as their content description). At the standard text size that is the stacked names beside the symbol
+  from 640 dp, beside the words from about 660, names beside the disc from about 980 and keycaps from about 1110; at
+  twice the text, the counts alone at 640, the stacked names from about 740 and beside the words from about 1090.
 - **Cards** over the level (a 30% ink veil, a white card 560 dp wide): the start card (Level N of 8, the name, the goal,
   the tip, the job counts as chips, Start and All levels), the end cards (below), the level list (eight tiles with a
   picture of each level, its name, "Get 6 of 10 home", the jobs, a tick when finished; "Back to the game").

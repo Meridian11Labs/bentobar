@@ -293,15 +293,25 @@ object HolidayPaint {
     /**
      * Thomas's acts over the screen (docs/design/2.5/acts.md), moved by [dx], [dy] into the window's canvas, in the board's
      * order: the snowman ([kept] after the visit, else the visit's own) with a ball left lying beside it, the reindeer,
-     * Thomas, the ball in the making, Santa's sleigh with its team, and the snow the acts throw about. Each is drawn by
-     * every window it overlaps, as Thomas is.
+     * Thomas (with [elf]), and with [front] what comes in front of him ([front]). Each is drawn by every window it overlaps.
      */
-    fun acts(c: Canvas, v: Visit?, kept: Snowman?, dx: Float, dy: Float) {
+    fun acts(c: Canvas, v: Visit?, kept: Snowman?, dx: Float, dy: Float, elf: Boolean = true, front: Boolean = true) {
         val sm = v?.snowman ?: kept
         if (sm != null) ActsPaint.snowman(c, sm, dx, dy)
         if (v == null) return
         v.deer?.let { ActsPaint.deer(c, it, dx, dy) }
-        elf(c, v.elf, dx, dy)
+        if (elf) elf(c, v.elf, dx, dy)
+        if (front) front(c, v, kept, dx, dy)
+    }
+
+    /**
+     * What the board draws in front of Thomas: the ball in the making, Santa's sleigh with its team, and the snow the acts
+     * throw about. His own window (2.5.1) draws it over him, and the others leave his window's place out of it, so that
+     * it is in front of him as on the board, and never drawn twice over one point.
+     */
+    fun front(c: Canvas, v: Visit?, kept: Snowman?, dx: Float, dy: Float) {
+        if (v == null) return
+        val sm = v.snowman ?: kept
         if (sm != null) ActsPaint.ballInMaking(c, sm, dx, dy)
         v.sleigh?.let { ActsPaint.team(c, it, v.elf, dx, dy) }
         ActsPaint.bits(c, v, dx, dy)

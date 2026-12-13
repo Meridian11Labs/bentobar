@@ -110,8 +110,8 @@ class ManifestTest {
     }
 
     @Test fun theGameIsAWindowOfItsOwnThatNoOtherAppCanStart() {
-        // "To the sleigh", opened by Holiday cheer's Play with Thomas: BentoBar's own activity, started in this process
-        // only, in a task of its own so that it opens beside the settings window instead of over it.
+        // "To the sleigh", the holiday game (hidden since 2.5.1, opened only by a debug build's hook): BentoBar's own
+        // activity, started in this process only, in a task of its own so that it opens beside the settings window.
         val game = application.all("activity").single { it.attr("name") == ".game.GameActivity" }
         assertEquals("false", game.attr("exported"))
         assertEquals(0, game.all("intent-filter").size)
