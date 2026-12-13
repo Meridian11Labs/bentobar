@@ -268,8 +268,8 @@ learned the hard way" says why. Run it again on every new draft.
   same; allowing it there switches on snow down the sides and Thomas, while allowing from Setup's row switches nothing
   on. Mirror, Focus, Brightness and Notification icons added without their access turn to their options too.
 - **Play with Thomas.** Opens from the menu and from the item's options in a window of its own beside the settings
-  window, titled "To the sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons' counts
-  from 640 to 999 dp too), in light and dark; pauses when it loses the focus and goes on only with Space or Go on;
+  window, titled "To the sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons show
+  their names and keycaps, their names, or their counts alone as the bar's room holds them), in light and dark; pauses when it loses the focus and goes on only with Space or Go on;
   levels 1 to 3 won with the mouse and with touch; the hand cursor over an elf that would take the job; the keys (1 to
   5, Space, F, R) act once from the first press, also after a tap; the caption on the header's ground; the frame cost
   while a round runs (`dumpsys gfxinfo`); the finished levels kept across a restart.

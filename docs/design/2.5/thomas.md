@@ -169,6 +169,9 @@ Where 2.5.0 differs from this file, `acts.md` and `game.md`, one line each.
   `ItemOptions` names no type.
 - The tricks' symbols: `Sym.AVG_PACE` (the reindeer), `Sym.HANDYMAN` (the shovel), `Sym.SEVERE_COLD` (the snowman).
 - `holiday stage noaccess` no longer switches the lights on: the ask shows whatever is on.
+- `afterAllow` in `Setup.refresh` applies only with Holiday cheer in the layout, as in the layer's `decide`, and
+  `Store.update` clears `asked` as the item leaves the layout, not at the next tick (which waits while nothing shows
+  items): access given from Setup's row after the item went switches nothing on, then or when it is added again.
 
 **Play with Thomas (`game/`)**
 
@@ -184,6 +187,13 @@ Where 2.5.0 differs from this file, `acts.md` and `game.md`, one line each.
 - A key with Ctrl, Alt or Meta held is not the game's, and a held key's repeats do nothing.
 - The window's widths count in text sizes above the standard one, as `windowLayout` does; the header is one row, with
   the tools' keycaps, from 1000 dp, and two rows below that.
+- The job bar takes its form from its own room and its texts as measured at the text size in use
+  (`game/JobBarRules.kt`), not from the window's width: names and keycaps, names, then the counts alone (the name in
+  what each button says), each beside the end button's words, and at last the end button's symbol. At the standard
+  text size that is the counts below about 980 dp, names from there, keycaps from about 1110, and the end button's
+  words from about 660; at twice the text, the counts, with the end button's words from about 1090 dp. The measure
+  counts "None here", every count a level gives and both of the end button's words, so the form stays put as a count
+  goes down or the end button asks again.
 - The level list's tiles say "Level N" over the level's name, not "N · name" (there is no string for that).
 - The window follows the settings window's palette in light and in dark; the design shows only light.
 - The plurals' arguments are positional (`%1$d`) where the strings table writes `%d`.

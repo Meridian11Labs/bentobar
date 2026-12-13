@@ -23,15 +23,17 @@
   numbers) and `game/Levels.kt` (eight levels as data) are pure (`GameRulesTest`, `GameLevelsTest`, `GameMapsTest`);
   `game/GameActivity.kt` is the window (not exported, its own task and `taskAffinity`, `singleTask`, at least 640 x 520
   dp), its session and keys (1 to 5, Space, F, R, Esc, taken in `dispatchKeyEvent`, listed in the system's shortcut
-  list), `GameScreen.kt` its controls and cards in `SettingsTheme`, `GamePaint.kt` the level on a canvas. It pauses on
+  list), `GameScreen.kt` its controls and cards in `SettingsTheme` (the job bar in the form its room holds,
+  `JobBarRules`), `GamePaint.kt` the level on a canvas, with nothing made from one frame to the next. It pauses on
   losing the focus; No animations drops its decorative snow and particles. `game/GameProgress.kt` keeps which levels
   are finished, `{"done":[…]}` in `game.json` in the no-backup directory, and nothing else. No sound, no network, no
   access.
 - **The access asked up front.** `HolidayItem.wantsNow` asks for `Access.OVERLAY` whenever it is missing in the season,
   so the options (`holiday_ask`, Allow: `ItemType.explain`, `allow`, `onAllow`) and the menu lead with it.
-  `HolidayChoices.asked` remembers the item's own Allow; `HolidayRules.afterAllow` (in `Setup.refresh`,
-  `HolidayItem.askAccess` and the layer's `decide`) switches snow down the sides and Thomas on once the access is
-  found given, if no effect is on, and clears it; the item leaving the layout clears it too. `wantsOverlay` and
+  `HolidayChoices.asked` remembers the item's own Allow; `HolidayRules.afterAllow` (in `Setup.refresh` with the item
+  in the layout, `HolidayItem.askAccess` and the layer's `decide`) switches snow down the sides and Thomas on once the
+  access is found given, if no effect is on, and clears it; the item leaving the layout clears it too, at once
+  (`Store.update`). `wantsOverlay` and
   `confettiAsks` are gone. The library's + and a drop from the library select a new item whose type needs an access
   Android has not given (`BarEdit.turnsToOptions`, any type), so the panel turns to its options, and a keyboard on
   the + goes to the new row.

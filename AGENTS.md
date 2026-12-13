@@ -165,12 +165,12 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     missing in the season, whatever is on, so the item's options (`holiday_ask` and Allow, through `ItemType.explain`,
     `allow` and `onAllow`) and its menu (in the device's colors) lead with it, and adding the item in the settings
     window turns the panel to its options (`BarEdit.turnsToOptions`, under `Library`). The item's own Allow sets
-    `HolidayChoices.asked`; `HolidayRules.afterAllow`, applied wherever the access is read again (`Setup.refresh`,
-    `HolidayItem.askAccess`, and the layer's `decide`, which reads the access while `asked` is set even with every
+    `HolidayChoices.asked`; `HolidayRules.afterAllow`, applied wherever the access is read again (`Setup.refresh`, only
+    with the item in the layout, `HolidayItem.askAccess`, and the layer's `decide`, which reads the access while `asked` is set even with every
     effect off), switches snow down the sides and Thomas on, once, when it finds the access given while `asked` is set
     and none of snow in the bar, the sides, Thomas and the lights is on, and clears `asked` (with one on, it only clears
     it; confetti doesn't count). Access given without that press (Setup's row, Android's settings) switches nothing on,
-    and the item leaving the layout clears `asked`. Setup's rows are those of the types offered now or in the layout
+    and the item leaving the layout clears `asked`, at once (`Store.update`). Setup's rows are those of the types offered now or in the layout
     (`accessRows`).
     Placing is `bar/HolidayGeometry.kt` and what is up and how fast `HolidayLayerRules`, pure; the effects are pure too:
     `bar/SnowRules.kt` (the sides; the drift, which gives up what a shovel or a rolling ball takes, `SnowField.take`;
@@ -216,7 +216,8 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     round's end does nothing, Enter presses the end card's button; the keys are the system's shortcut list's group "To
     the sleigh".
     `GameScreen.kt` (`GameWindow` in `SettingsTheme`: the header, the level at 16:9, the job bar, the cards; frames
-    only while the window is focused and resumed and a round runs) and `GamePaint.kt` (the level on Android's Canvas)
+    only while the window is focused and resumed and a round runs; the job bar in the form its own room holds, by its
+    texts as measured, `JobBarRules.kt`, pure, `JobBarRulesTest`) and `GamePaint.kt` (the level on Android's Canvas)
     are tested in `testComposeTest`'s `compose.game`. Losing the focus pauses, and nothing goes on by itself; "No
     animations" drops only the decorative snow and the particles. `GameProgress` keeps which levels are finished, as
     `{"done":[…]}` in `game.json` in the no-backup directory beside `holiday.json`, and nothing else: nothing of a round
