@@ -143,6 +143,19 @@ Where 2.5.0 differs from this file, `acts.md` and `game.md`, one line each.
 - The build takes about 17.7 s from the first ball to the end of admiring, plus his walk to it ("about 19 s" counts
   part of the walk).
 
+**Thomas's acts, on screen (`bar/HolidayLayer.kt`, `HolidayPaint.kt`, `ActsPaint.kt`)**
+
+- The new characters are drawn by a file of their own, `bar/ActsPaint.kt` (the reindeer, the sleigh with Santa, his
+  team and their reins, Thomas riding, the snowman, the acts' puffs and clumps), which `HolidayPaint.acts` calls;
+  `HolidayPaint` keeps Thomas, his new poses, his shovel and the "!".
+- `holiday stage deer|santa|shovel|snowman` are the layer's stages, like 2.4's `drift`, `nap` and `midnight`, and not
+  in the item's `stages` (the menu doesn't change); each switches Thomas on, and `shovel` also snow down the sides and
+  Settle, and fills the whole drift rather than the nearer corner.
+- A pickup paused by hiding (a full-screen app, a panel, Presenting, No animations) finishes when the layer shows
+  again, the line saying "Going home" meanwhile; sending him home while a sleigh is on its way does nothing.
+- Thomas's box is 36 board px a side and 70 up (2.4: 26 and 66), for the loaded shovel's scoop and the "!".
+- The reins are drawn with round caps (the board's are flat).
+
 **The ask (`items/`, `ui/`)**
 
 - The library turns to the options for every type with an access missing now (`BarEdit.turnsToOptions`), as `acts.md`
@@ -164,8 +177,9 @@ Where 2.5.0 differs from this file, `acts.md` and `game.md`, one line each.
 - There is no `GameLoop` or `GameView`: the frame loop is `withInfiniteAnimationFrameNanos` in `GameScreen.kt`'s
   `GameWindow`, not a Choreographer callback; the drawing is `GamePaint.kt` on a Compose `Canvas`; `GameSession`,
   `GameKeys`, `GameEffects` and `GameModel` are in `GameActivity.kt`.
-- The keys are taken in `GameActivity.dispatchKeyEvent`, press and release, before any view, and the content's root
-  holds the focus: otherwise the first Space out of touch mode only focused the header's Start.
+- The keys are taken at the window, in `GameActivity.dispatchKeyEvent` (press and release, before any view), and each
+  acts once, on the first press: the content's root holds the focus, so the first Space out of touch mode is not spent
+  on focusing the header's Start, nor one after a tap.
 - Space after a round's end does nothing; Enter presses the end card's focused button.
 - A key with Ctrl, Alt or Meta held is not the game's, and a held key's repeats do nothing.
 - The window's widths count in text sizes above the standard one, as `windowLayout` does; the header is one row, with

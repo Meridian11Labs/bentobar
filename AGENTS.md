@@ -144,33 +144,34 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     `goingHome` while Santa comes for him, the drift's sweep, a debug build's staged look). The choices are
     `data/HolidayChoices.kt`: the device's, not an item's options, in `holiday.json` beside `meetings.json` in the
     no-backup directory, so a pasted layout or a backup turns no effect on (Thomas's tricks `deer`, `shovel` and
-    `snowman` are on by default and act only while he visits; `asked` is below); every effect needs a Holiday item in the
-    layout and the season. Snow in the bar is the item's own strip's (`Strip(snow)`, a `BarSnow` at most 20 frames a
+    `snowman` are on by default and act only while he visits; `asked` is below); every effect needs a Holiday item in
+    the layout and the season. Snow in the bar is the item's own strip's (`Strip(snow)`, a `BarSnow` at most 20 frames a
     second behind the items, in the strip's text color). The rest draws over other apps and is the one use of
     `Access.OVERLAY`, "Display over other apps" (`SYSTEM_ALERT_WINDOW`, `Accesses`): `bar/HolidayLayer.kt` owns the
     windows (app overlays through a window context, not the service's token; exact sizes, no touch, no focus, opacity
     0.8, none overlapping another, each up only while something is drawn in it, by the painter's reach of each flake
     (`HolidayLayerRules.snow` and `up`): "BentoBar snow left", "… right", "… ground", "BentoBar lights", "BentoBar
-    confetti"; while one is up Android shows its own silent "displaying over other apps" notification), one Choreographer
-    callback only while something moves (30, 8 or 2 frames a second on any refresh rate: `nextDue`, `askIn`; a frame
-    fills in one `Scene` and makes nothing), and a tick for the times (once a second only while the effects show or
-    around New Year's midnight, `tickMs`). It follows the layout itself: the item gone, everything ends. Once per
-    `BarController.check`, and only with a Holiday item, the controller tells it what it found already (`holidayLook`: a
-    full-screen app that kept the bar, told from the home screen it remembered while the taskbar was listed,
-    `HolidayGeometry.home`; the keyboard's inset, a system panel over the snow's windows, an app against the bar); only
-    that look has it read the window metrics and ask for the access again. The ground is the `navigationBars` inset,
-    never the window list; the layer reads nothing of the accessibility API. The item's words change on a whole minute,
-    and it is computed every second around New Year's midnight, so the year turns with the confetti
+    confetti"; while one is up Android shows its own silent "displaying over other apps" notification), one
+    Choreographer callback only while something moves (30, 8 or 2 frames a second on any refresh rate: `nextDue`,
+    `askIn`; a frame fills in one `Scene` and makes nothing), and a tick for the times (once a second only while the
+    effects show or around New Year's midnight, `tickMs`). It follows the layout itself: the item gone, everything ends.
+    Once per `BarController.check`, and only with a Holiday item, the controller tells it what it found already
+    (`holidayLook`: a full-screen app that kept the bar, told from the home screen it remembered while the taskbar was
+    listed, `HolidayGeometry.home`; the keyboard's inset, a system panel over the snow's windows, an app against the
+    bar); only that look has it read the window metrics and ask for the access again. The ground is the `navigationBars`
+    inset, never the window list; the layer reads nothing of the accessibility API. The item's words change on a whole
+    minute, and it is computed every second around New Year's midnight, so the year turns with the confetti
     (`HolidayRules.refreshMs`). The access is asked up front (2.5): `HolidayItem.wantsNow` is true whenever it is
     missing in the season, whatever is on, so the item's options (`holiday_ask` and Allow, through `ItemType.explain`,
     `allow` and `onAllow`) and its menu (in the device's colors) lead with it, and adding the item in the settings
     window turns the panel to its options (`BarEdit.turnsToOptions`, under `Library`). The item's own Allow sets
     `HolidayChoices.asked`; `HolidayRules.afterAllow`, applied wherever the access is read again (`Setup.refresh`,
-    `HolidayItem.askAccess`, the layer's `decide`), switches snow down the sides and Thomas on, once, when it finds the
-    access given while `asked` is set and none of snow in the bar, the sides, Thomas and the lights is on, and clears
-    `asked` (with one on, it only clears it; confetti doesn't count). Access given without that press (Setup's row,
-    Android's settings) switches nothing on, and the item leaving the layout clears `asked`. Setup's rows are those of
-    the types offered now or in the layout (`accessRows`).
+    `HolidayItem.askAccess`, and the layer's `decide`, which reads the access while `asked` is set even with every
+    effect off), switches snow down the sides and Thomas on, once, when it finds the access given while `asked` is set
+    and none of snow in the bar, the sides, Thomas and the lights is on, and clears `asked` (with one on, it only clears
+    it; confetti doesn't count). Access given without that press (Setup's row, Android's settings) switches nothing on,
+    and the item leaving the layout clears `asked`. Setup's rows are those of the types offered now or in the layout
+    (`accessRows`).
     Placing is `bar/HolidayGeometry.kt` and what is up and how fast `HolidayLayerRules`, pure; the effects are pure too:
     `bar/SnowRules.kt` (the sides; the drift, which gives up what a shovel or a rolling ball takes, `SnowField.take`;
     the bar's flakes), `ElfRules.kt` (Thomas the elf, his round and the acts' poses; his `goHome` brings him down from a
@@ -182,16 +183,23 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     Santa and ends any act kindly; `stage`; one `ground` for everyone; the switches as `Tricks`, the drift as `Drift`),
     `ReindeerRules.kt` (`Reindeer`), `SleighRules.kt` (`Sleigh`: down the side farther from Thomas, along the band with
     its tallest point under the band's top, up the other) and `SnowmanRules.kt` (`Snowman`: the build 0.11 of the width
-    from a side, and the melt). `HolidayPaint.kt` draws them all on Android's Canvas, each character in every window it
-    overlaps. The layer steps one `Visit` per visit and a `Snowman` that outlives it (it melts over 20 minutes, only
-    while drawn and Thomas is gone or no snow falls); their boxes count in `HolidayLayerRules.up` and the frame rate (30
-    while anything moves, a standing snowman alone like the drift). Thomas unticked or his time up goes to Santa
-    (`visit.goHome()`) only while the layer shows and has the access, else he is let go at once as in 2.4; meanwhile
-    `HolidayRun.going` has the Thomas line say "Going home", a visit whose time ran out ticks off (`elfLeft`) once the
-    sleigh has gone, and a re-tick waits for it. Presenting and "No animations" stop every effect. Its text is in
-    `strings_holiday.xml` (`holiday_`, `item_holiday_`, `access_overlay_`), the game's in `strings_game.xml` (`game_`),
-    and `tools/logo.py`'s `HOLIDAY` switch gives the launcher's foreground its snow and bauble (the January update sets
-    it back to False and runs the script again).
+    from a side, and the melt). `HolidayPaint.kt` draws them all on Android's Canvas: Thomas with the acts' poses, his
+    shovel and his "!", and through `bar/ActsPaint.kt` the reindeer, Santa's sleigh with its team and reins (and Thomas
+    once he rides in it), the snowman as it is built and as it melts, and the puffs and clumps the acts throw (every
+    Paint and Path made once). Each character is drawn by every window it overlaps, by its reach
+    (`HolidayGeometry.Reach`: THOMAS, DEER, SLEIGH, SNOWMAN; `actor` turns it with the path's tilt, `rein` boxes a rein
+    with its sag). The layer holds one `Visit` per visit and a `Snowman` that outlives it: a new visit takes a standing
+    one over (he builds no second beside it), and the one a visit leaves stands on by itself, a half-built one as built
+    (`Snowman.leave`), melting over 20 minutes, only while drawn and Thomas is gone or no snow falls.
+    `HolidayLayerRules.acts` puts their boxes in the `Scene` (`actor`), so they count in `up` and the frame rate (30
+    while anything moves; 2 for the drift or a character alone, a standing snowman; 8 for a nap or the lights). Thomas
+    unticked or his time up goes to Santa (`visit.goHome()`) only while the layer shows and has the access, else he is
+    let go at once as in 2.4; a sleigh on its way is never sent again, and one paused by hiding finishes when the layer
+    shows again. Meanwhile `HolidayRun.going` has the Thomas line say "Going home", a visit whose time ran out ticks off
+    (`elfLeft`) once the sleigh has gone, and a re-tick waits for it, then he walks in again. Presenting and "No
+    animations" stop every effect. Its text is in `strings_holiday.xml` (`holiday_`, `item_holiday_`,
+    `access_overlay_`), the game's in `strings_game.xml` (`game_`), and `tools/logo.py`'s `HOLIDAY` switch gives the
+    launcher's foreground its snow and bauble (the January update sets it back to False and runs the script again).
   - `game/`: Play with Thomas, the game "To the sleigh" (2.5, docs/design/2.5/game.md), opened by Holiday cheer's menu
     line and a button in its options, both only in the season (`GameActivity.open`: in-process, from the context it is
     given, with `FLAG_ACTIVITY_NEW_TASK`; the bar's menu closes first). `GameRules.kt` (fixed steps, 30 a second, whole
@@ -549,11 +557,14 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
   real calendar's today and tomorrow in counts: no title, address or calendar name), bare `event` (what is loaded, by verdict);
   `focus stage ready|running|endless|noaccess`;
   `holiday stage barsnow|sides|drift|elf|nap|deer|santa|shovel|snowman|lights|midnight|noaccess` and `holiday off`
-  (switches the effect on and shows it now: `drift` a whole drift, `nap` Thomas asleep, `deer`, `shovel` and `snowman`
-  that act at the next moment it may start (`shovel` fills the nearer corner's drift first), `santa` his pickup at
-  once, `midnight` a confetti burst; `noaccess` the ask, switching nothing on; `off` puts the choices back), bare
-  `holiday` (the choices, the tricks, `asked`, `goingHome` and what runs), and `holiday-layer` (the layer's windows,
-  frame rate and objects, in numbers); `sun stage evening|night|polar|nozone`; `progress stage
+  (switches the effect on and shows it now: `drift` a whole drift, `nap` Thomas asleep, `midnight` a confetti burst;
+  `deer`, `santa` and `snowman` switch Thomas on, `shovel` Thomas, snow down the sides and Settle, and the layer
+  starts that act at the next moment it may, Santa at once (`shovel` fills the whole drift first, `snowman` takes the
+  place of one that stands); those seven are the layer's (`HolidayRun.staged`), not in `stages`, since the menu doesn't
+  change; `noaccess` the ask, switching nothing on; `off` puts the choices back), bare `holiday` (the choices, the
+  tricks, `asked`, `goingHome` and what runs), and `holiday-layer` (the layer's windows, frame rate and objects, in
+  numbers: `visit=` Thomas's pose, `act=` and `home=` while he visits, else `none`;
+  `snowman=none|building|standing N%`); `sun stage evening|night|polar|nozone`; `progress stage
   morning|evening|yearend`; `breaks stage early|due`; `network stage wifi|ethernet|vpn|ipv6|offline` and `network off`
   (the Addresses section's rows; stage one before capturing the menu, so that no real address is in a picture). Each
   type's bare name prints what it knows (`media`, `devices`, `heat`, `flight`, `network`: which rows, never an address).

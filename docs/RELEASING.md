@@ -256,9 +256,13 @@ learned the hard way" says why. Run it again on every new draft.
   he waves from a side, he clings until it goes), Santa's pickup (sent home from the menu, and a ten-minute visit
   running out: the Thomas line says "Going home" meanwhile, and ticking him again then waits for the sleigh), shovelling
   a deep drift, and the snowman, still standing after Thomas has gone and melting away over 20 minutes. The taskbar
-  coming or going mid-act carries everyone with it; nothing is drawn across the screen's middle above the band, and
-  touches still pass through. `holiday-layer`: 30 frames a second while anything moves, 2 with a standing snowman
-  alone, and the last window gone with the melted snowman. `holiday stage deer|santa|shovel|snowman`.
+  coming or going mid-act carries everyone with it, a standing snowman too; nothing is drawn across the screen's middle
+  above the band, and touches still pass through. A pickup interrupted by a full-screen app or a panel finishes when
+  the effects come back (the line says "Going home" meanwhile). The sleigh shows no edge cut where it swoops into a
+  side's window, and looks right at 0.8 over light and dark apps. `holiday-layer` (`visit=`, `snowman=`): 30 frames a
+  second while anything moves, 2 with a standing snowman alone, and the last window gone with the melted snowman. The
+  frame cost of a release build during `holiday stage santa` (`dumpsys gfxinfo`).
+  `holiday stage deer|santa|shovel|snowman`.
 - **Holiday cheer 2.5: the ask.** On a fresh install (or with the access taken back): adding Holiday cheer from the
   library's + and by a drop turns to its options, which start with the ask and Allow; the bar's menu leads with the
   same; allowing it there switches on snow down the sides and Thomas, while allowing from Setup's row switches nothing
