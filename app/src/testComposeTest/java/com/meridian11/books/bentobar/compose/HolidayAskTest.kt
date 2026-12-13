@@ -32,6 +32,9 @@ import com.meridian11.books.bentobar.data.HolidayChoices
 import com.meridian11.books.bentobar.data.ItemConfig
 import com.meridian11.books.bentobar.data.Position
 import com.meridian11.books.bentobar.data.Store
+import com.meridian11.books.bentobar.data.hide
+import com.meridian11.books.bentobar.data.without
+import com.meridian11.books.bentobar.data.withoutArea
 import com.meridian11.books.bentobar.items.Access
 import com.meridian11.books.bentobar.items.Env
 import com.meridian11.books.bentobar.items.HolidayItem
@@ -383,6 +386,74 @@ class HolidayAskTest {
         Store.update { it.copy(items = it.items + item("h2", HolidayItem.type)) }
         Setup.refresh(app)
         assertEquals("added again: still nothing on", HolidayChoices.State(), HolidayChoices.state.value)
+    }
+
+    /**
+     * An Undo that brings Holiday cheer back brings its Allow back as it was when the item left (2.5.1): a removal from
+     * the options, then its Undo (the slip's, Ctrl+Z: both are [Undo.undo]), and "Display over other apps" given from
+     * Setup's row switches the main effects on, with no second press.
+     */
+    @Test fun anUndoBringsThePressBack() {
+        ShadowSettings.setCanDrawOverlays(false)
+        Store.update { BarConfig(items = listOf(item("h", HolidayItem.type)) + bar, position = Position.RIGHT) }
+        HolidayItem.onAllow(Access.OVERLAY)
+        assertTrue(Undo.change(removed = "h") { it.without("h") })
+        assertFalse("the press goes with the item", HolidayChoices.state.value.asked)
+        assertTrue(Undo.undo())
+        assertTrue("back with the item", Store.config.value.items.any { it.id == "h" })
+        assertTrue("and its press with it", HolidayChoices.state.value.asked)
+        ShadowSettings.setCanDrawOverlays(true)
+        Setup.refresh(app)
+        assertTrue("given: snow down the sides", HolidayChoices.state.value.sides)
+        assertTrue("and Thomas", HolidayChoices.state.value.elf)
+        assertFalse(HolidayChoices.state.value.asked)
+    }
+
+    /** The same for a removed area's Undo, which brings every item of the area back, Holiday cheer among them. */
+    @Test fun aRemovedAreasUndoBringsThePressBack() {
+        Store.update { BarConfig(items = listOf(ItemConfig("h", HolidayItem.type, area = Position.LEFT)) + bar, position = Position.RIGHT) }
+        HolidayItem.onAllow(Access.OVERLAY)
+        assertTrue(Undo.change(area = Position.LEFT) { it.withoutArea(Position.LEFT) })
+        assertFalse(HolidayChoices.state.value.asked)
+        assertTrue(Undo.undo())
+        assertTrue(Store.config.value.items.any { it.id == "h" })
+        assertTrue(HolidayChoices.state.value.asked)
+    }
+
+    /**
+     * Only what the item had when it left comes back: a press that was never made isn't made by an Undo, and a removal
+     * that is not undone (the next change, or the window closed) still forgets the press for good.
+     */
+    @Test fun anUndoBringsBackOnlyWhatWasThere() {
+        Store.update { BarConfig(items = listOf(item("h", HolidayItem.type)) + bar, position = Position.RIGHT) }
+        assertFalse(HolidayChoices.state.value.asked)
+        assertTrue(Undo.change(removed = "h") { it.without("h") })
+        assertTrue(Undo.undo())
+        assertFalse("no press, none brought back", HolidayChoices.state.value.asked)
+
+        HolidayItem.onAllow(Access.OVERLAY)
+        assertTrue(Undo.change(removed = "h") { it.without("h") })
+        // A next change: the removal can be undone no more.
+        assertTrue(Undo.change { it.hide("a") })
+        assertTrue(Undo.undo())
+        assertFalse("the removal stands", Store.config.value.items.any { it.id == "h" })
+        assertFalse(HolidayChoices.state.value.asked)
+
+        // Added again with the library's +, then that undone: the press, made on the new item, goes with it.
+        val before = Store.config.value
+        val id = Store.addFresh(HolidayItem)
+        assertTrue(Undo.note(before, added = id))
+        HolidayItem.onAllow(Access.OVERLAY)
+        assertTrue(Undo.undo())
+        assertFalse(Store.config.value.items.any { it.type == HolidayItem.type })
+        assertFalse("the press goes with the item the Undo took out", HolidayChoices.state.value.asked)
+
+        // An Undo that doesn't bring the item back (it never left) leaves a press as it is.
+        Store.update { it.copy(items = it.items + item("h", HolidayItem.type)) }
+        HolidayItem.onAllow(Access.OVERLAY)
+        assertTrue(Undo.change { it.hide("a") })
+        assertTrue(Undo.undo())
+        assertTrue(HolidayChoices.state.value.asked)
     }
 
     /**
