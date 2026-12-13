@@ -31,6 +31,7 @@ import com.meridian11.books.bentobar.data.HolidayChoices
 import com.meridian11.books.bentobar.data.ItemConfig
 import com.meridian11.books.bentobar.data.Position
 import com.meridian11.books.bentobar.data.Store
+import com.meridian11.books.bentobar.game.GameActivity
 import com.meridian11.books.bentobar.items.Access
 import com.meridian11.books.bentobar.items.Env
 import com.meridian11.books.bentobar.items.HolidayItem
@@ -71,6 +72,8 @@ class HolidayAskTest {
     /** In Holiday cheer's season, in every time zone. */
     private companion object {
         val DECEMBER = java.time.Instant.parse("2026-12-12T12:00:00Z").toEpochMilli()
+        /** Out of the season, in every time zone. */
+        val JUNE = java.time.Instant.parse("2026-06-12T12:00:00Z").toEpochMilli()
     }
 
     @get:Rule val rule = createComposeRule()
@@ -243,7 +246,57 @@ class HolidayAskTest {
         rule.onNode(hasText(str(R.string.access_overlay_explain))).assertDoesNotExist()
     }
 
+    @Test fun theOptionsOpenTheGameInTheSeason() {
+        access(true)
+        page("h", *bar, item("h", HolidayItem.type))
+        val play = rule.onNode(hasText(str(R.string.holiday_play)) and hasClickAction() and within("options"))
+        play.performScrollTo().performClick()
+        rule.waitForIdle()
+        assertGameOpened()
+    }
+
+    @Test fun theOptionsHaveNoGameOutOfTheSeason() {
+        // The game goes with the item's season.
+        access(true)
+        HolidayItem.clock = { JUNE }
+        page("h", *bar, item("h", HolidayItem.type))
+        tag("options").assertExists()
+        rule.onNode(hasText(str(R.string.holiday_play))).assertDoesNotExist()
+    }
+
+    /** The game's window was asked for, in a task of its own, and nothing else was. */
+    private fun assertGameOpened() {
+        val started = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        assertEquals(GameActivity::class.java.name, started?.component?.className)
+        assertTrue("a task of its own", started!!.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertNull(org.robolectric.Shadows.shadowOf(app).nextStartedActivity)
+    }
+
     // ---- The bar's menu
+
+    @Test fun playWithThomasIsTheMenusLastLineBeforeTheNote() {
+        access(true)
+        menu()
+        val play = rule.onNode(hasText(str(R.string.holiday_play)) and hasClickAction())
+        val note = rule.onNode(hasText(str(R.string.holiday_note, "").substringBefore(" The season"), substring = true))
+        assertTrue("after the last effect", bounds(play).top > bounds(line(R.string.holiday_confetti)).top)
+        assertTrue("before the note", bounds(play).top < bounds(note).top)
+        // There whether Thomas is on or not.
+        rule.runOnIdle { HolidayChoices.update { it.copy(elf = true) } }
+        rule.waitForIdle()
+        play.assertExists()
+        play.performClick()
+        rule.waitForIdle()
+        assertEquals("the bar's menu closes first", 1, Host.closed)
+        assertGameOpened()
+    }
+
+    @Test fun playWithThomasOnlyInTheSeason() {
+        access(true)
+        HolidayItem.clock = { JUNE }
+        menu()
+        rule.onNode(hasText(str(R.string.holiday_play))).assertDoesNotExist()
+    }
 
     @Test fun menuLeadsWithAskWhenMissing() {
         access(false)
