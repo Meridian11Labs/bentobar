@@ -582,9 +582,10 @@ internal fun BarPage(selected: String?, onSelect: (String?) -> Unit, turn: Int =
         reorder.onDrop = edit::dropped
         edit.settle(kept, fold, lanes.on.size)
     }
-    // Only an item in the bar is selected.
+    // Only an item in the bar is selected. Judged against the layout as it is when the let-go would act, not as this frame
+    // collected it: right after the + or a drop the selection can reach a frame before the collected layout has the new item.
     val left = selected != null && item == null
-    LaunchedEffect(selected, left) { if (left) edit.left() }
+    LaunchedEffect(selected, left) { if (left && Store.config.value.items.none { it.id == selected }) edit.left() }
     LaunchedEffect(turn) { if (turn > 0 && selected != null) edit.side = PanelSide.OPTIONS }
     // A reason is read, then the line is the preview's hint again.
     LaunchedEffect(edit.said) {

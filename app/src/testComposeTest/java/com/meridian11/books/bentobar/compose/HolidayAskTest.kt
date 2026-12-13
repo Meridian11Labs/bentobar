@@ -2,6 +2,7 @@ package com.meridian11.books.bentobar.compose
 
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -214,6 +215,48 @@ class HolidayAskTest {
         rule.waitForIdle()
         assertNull(selected)
         tag("library").assertExists()
+    }
+
+    /**
+     * A device composes the frame after the + (or a drop) with the new selection and the page's collected layout one change
+     * behind: the item is in the store but not yet in what the page collected. That frame must not take the new item for
+     * one that left the bar and let it go (the panel stayed on the library on a device, while Robolectric delivers the layout
+     * first). Staged here: the page is told of the selection (and to turn to it, as the bar's menu does) in a frame whose
+     * layout lacks the item, and the item reaches the store in that same frame, before the page's effects run.
+     */
+    @Test fun aSelectionTheCollectedLayoutHasNotCaughtUpWithIsNotLetGo() {
+        access(false)
+        Store.update { BarConfig(items = bar.toList(), position = Position.RIGHT) }
+        var turn by mutableStateOf(0)
+        val added = item("h", HolidayItem.type)
+        var staging = true
+        rule.setContent {
+            CompositionLocalProvider(LocalWindowLayout provides windowLayout(1180), LocalLibraryClock provides { DECEMBER }) {
+                SettingsTheme(dark = false) { BarPage(selected, onSelect = { selected = it }, turn = turn) }
+            }
+            // The store has the item from this frame on; what the page collected catches up only in a later one.
+            if (selected == added.id) SideEffect {
+                if (staging) {
+                    staging = false
+                    Store.update { it.copy(items = it.items + added) }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            selected = added.id
+            turn = 1
+        }
+        rule.waitForIdle()
+        assertEquals("the new item stays selected", added.id, selected)
+        tag("options").assertExists()
+        rule.onNode(hasText(str(R.string.holiday_ask)) and within("needs-overlay")).assertExists()
+
+        // An item that really left (the bar's own menu took it out) is still let go.
+        rule.runOnIdle { Store.update { it.copy(items = it.items.filter { i -> i.id != added.id }) } }
+        rule.waitForIdle()
+        assertNull(selected)
+        tag("options").assertDoesNotExist()
     }
 
     // ---- Its options
