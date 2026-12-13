@@ -1,5 +1,9 @@
 # Play with Thomas: the game ("To the sleigh")
 
+**Hidden from 2.5.1:** nothing in the app opens it (Holiday cheer's menu line and the button in its options are gone,
+and no text names it); the code, its tests, its texts and its window stay as they are, and a debug build's hook opens
+it: `./bento debug holiday game`.
+
 Part of BentoBar 2.5 (`docs/design/2.5/thomas.md`). The design board's prototype ("10 · Play with Thomas: the game")
 plays these rules number for number; this file is the spec. Decided on top of the design: the title is **To the
 sleigh**; the game goes with Holiday cheer's season (its menu line and the line in the item's options are there only

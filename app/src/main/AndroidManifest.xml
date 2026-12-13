@@ -107,8 +107,9 @@
             </intent-filter>
         </activity>
 
-        <!-- "To the sleigh", Play with Thomas: the holiday game, an ordinary window of its own. Only BentoBar opens it
-             (Holiday cheer's menu and options), in a task of its own so that it stands beside the settings window. -->
+        <!-- "To the sleigh", Play with Thomas: the holiday game, an ordinary window of its own. Only BentoBar opens it, in
+             a task of its own so that it stands beside the settings window. Hidden since 2.5.1: nothing in the app
+             opens it, only a debug build's hook (`./bento debug holiday game`). -->
         <activity
             android:name=".game.GameActivity"
             android:exported="false"

@@ -35,7 +35,7 @@ import kotlin.random.Random
  * "To the sleigh", Play with Thomas (docs/design/2.5/game.md, "The window"): an ordinary window of BentoBar's, never an
  * overlay, with no permission and nothing for the accessibility service. Not exported, in a task of its own
  * (`taskAffinity`, `singleTask`), so that it opens beside the settings window rather than over it; [open] is the one way
- * in, from Holiday cheer's menu and options.
+ * in. Hidden since 2.5.1: nothing in the app calls it, only a debug build's hook (`./bento debug holiday game`).
  *
  * The round lives in a [GameModel], so a new size or theme (the window made again) keeps it. Losing the window's focus
  * pauses it, and nothing goes on by itself: Space or Go on. Frames run only while the window is resumed, has the focus
@@ -103,7 +103,7 @@ class GameActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Opens the game's window (Holiday cheer's Play with Thomas), in this process, in a task of its own. */
+        /** Opens the game's window, in this process, in a task of its own (a debug build's `holiday game`; hidden from the app). */
         fun open(context: Context) {
             Env.init(context)
             try {
