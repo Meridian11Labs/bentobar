@@ -1,6 +1,8 @@
 package com.meridian11.books.bentobar.compose.game
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +38,7 @@ import com.meridian11.books.bentobar.game.Elf
 import com.meridian11.books.bentobar.game.GameActivity
 import com.meridian11.books.bentobar.game.GameProgress
 import com.meridian11.books.bentobar.game.GameRules
+import com.meridian11.books.bentobar.game.GameSession
 import com.meridian11.books.bentobar.game.Job
 import com.meridian11.books.bentobar.game.Levels
 import com.meridian11.books.bentobar.game.Outcome
@@ -53,13 +56,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import kotlin.math.min
 
 /**
  * "To the sleigh", the game's window (docs/design/2.5/game.md, "Controls" and "The window"): the start card, the keys,
  * pause on focus loss, a click that gives an elf its job, the end cards, the level list with its ticks, the second press
- * that ends a round, and no text cut off in a small window at twice the text size. The rules run in whole steps here
- * ([com.meridian11.books.bentobar.game.GameSession.run]): the frame loop is the window's, and a test steps what it needs.
+ * that ends a round, and no text cut off from the window's least width up, at the standard text size and at twice it.
+ * The rules run in whole steps here ([com.meridian11.books.bentobar.game.GameSession.run]): the frame loop is the
+ * window's, and a test steps what it needs.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -424,7 +429,7 @@ class GameScreenTest {
 
     @Test @Config(qualifiers = "w640dp-h520dp-mdpi", fontScale = 2f)
     fun noTextCutAt640And1180AtDoubleText() {
-        everyCard("640")
+        everyCard("640 at 2x")
         // Narrow: the job buttons show their disc and count, with the name in what they say.
         tag("job:CLIMB").assert(!hasText(str(R.string.game_job_climb)))
         tag("job:CLIMB").assertContentDescriptionContains(str(R.string.game_job_climb), substring = true)
@@ -432,15 +437,76 @@ class GameScreenTest {
         RuntimeEnvironment.setFontScale(2f)
         rule.activityRule.scenario.recreate()
         rule.waitForIdle()
-        everyCard("1180")
+        everyCard("1180 at 2x")
     }
 
-    /** The start card, the level list, the game paused with a hint, and an end card: nothing cut off in any of them. */
+    /**
+     * At the standard text size, from the window's least width up to where the job bar has room for everything: the job
+     * buttons take the form their room holds (docs/design/2.5/game.md, "Job bar"), so nothing is cut, and each still says
+     * how many of its job are left, with its name in what it says.
+     */
+    @Test @Config(qualifiers = "w640dp-h520dp-mdpi")
+    fun noTextCutAt640() = everyCard("640")
+
+    @Test @Config(qualifiers = "w760dp-h560dp-mdpi")
+    fun noTextCutAt760() = everyCard("760")
+
+    @Test @Config(qualifiers = "w900dp-h600dp-mdpi")
+    fun noTextCutAt900() = everyCard("900")
+
+    /** With the room for it, the job buttons show their names and keycaps, and the end button its words, also pressed once. */
+    @Test fun namesAndKeycapsWhereTheyFit() {
+        assertEquals("1280: level 1's start", emptyList<String>(), cutOff())
+        tag("job:CLIMB").assert(hasText(str(R.string.game_job_climb)))
+        tag("job:CLIMB").assert(hasText(str(R.string.game_job_none)))
+        tag("job:CLIMB").assert(hasText("1"))
+        tag("end-round").assert(hasText(str(R.string.game_end_round)))
+        picture("1280-level1")
+        assertTrue(key(KeyEvent.KEYCODE_SPACE))
+        press("end-round")
+        tag("end-round").assert(hasText(str(R.string.game_end_round_again)))
+        tag("job:DIG").assert(hasText(str(R.string.game_job_dig)))
+        tag("job:DIG").assert(hasText("5"))
+        assertEquals("1280: pressed once", emptyList<String>(), cutOff())
+        picture("1280-pressed")
+    }
+
+    /** With `BENTOBAR_PICTURES=<directory>`, the window as drawn, to look at beside the design; else nothing. */
+    private fun picture(name: String) {
+        val dir = System.getenv("BENTOBAR_PICTURES")?.takeIf { it.isNotBlank() } ?: return
+        rule.waitForIdle()
+        val view = activity.window.decorView
+        val bitmap = rule.runOnIdle { Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) } }
+        File(dir).mkdirs()
+        File(dir, "game-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Each job button says how many of its job are left, on screen, and its name in what it says. */
+    private fun jobsSay(width: String) {
+        for (job in Job.entries) {
+            val n = session.round.left(job)
+            val count = if (n <= 0) str(R.string.game_job_none) else plural(R.plurals.game_job_left, n, n)
+            tag("job:${job.name}").assert(hasText(count), { "$width, level ${session.index + 1}: ${job.name} shows $count" })
+            tag("job:${job.name}").assertContentDescriptionContains(str(GameSession.nameOf(job)), substring = true)
+        }
+    }
+
+    /**
+     * Level 1's start (four jobs with none here), then level 8's: its start card, the level list, the game paused, the
+     * end button pressed once, and an end card: nothing cut off in any of them.
+     */
     private fun everyCard(width: String) {
+        rule.runOnUiThread { session.goLevel(0) }
+        rule.waitForIdle()
+        tag("card:start").assertExists()
+        assertEquals("$width: level 1's start", emptyList<String>(), cutOff())
+        jobsSay(width)
+        picture("$width-level1")
         rule.runOnUiThread { session.goLevel(7) }
         rule.waitForIdle()
         tag("card:start").assertExists()
         assertEquals("$width: start card", emptyList<String>(), cutOff())
+        jobsSay(width)
         press("tool:levels")
         rule.runOnUiThread { GameProgress.finished(1) }
         rule.waitForIdle()
@@ -451,7 +517,14 @@ class GameScreenTest {
         assertTrue(key(KeyEvent.KEYCODE_SPACE))
         tag("note").assertExists()
         assertEquals("$width: paused", emptyList<String>(), cutOff())
-        tag("end-round").performClick(); tag("end-round").performClick()
+        jobsSay(width)
+        picture("$width-paused")
+        tag("end-round").performClick()
+        rule.waitForIdle()
+        tag("end-round").assert(hasText(str(R.string.game_end_round_again)) or hasContentDescription(str(R.string.game_end_round_again)))
+        assertEquals("$width: pressed once", emptyList<String>(), cutOff())
+        picture("$width-pressed")
+        tag("end-round").performClick()
         rule.waitForIdle()
         tag("card:end").assertExists()
         assertEquals("$width: end card", emptyList<String>(), cutOff())

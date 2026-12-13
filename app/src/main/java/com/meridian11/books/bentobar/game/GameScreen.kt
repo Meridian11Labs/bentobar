@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -77,7 +78,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -97,13 +100,15 @@ import com.meridian11.books.bentobar.util.Sym
 import com.meridian11.books.bentobar.util.SymIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.max
 import kotlin.math.min
 
 /**
  * The game's window (docs/design/2.5/game.md, "The window"), in the settings window's look: the header (the level, the
  * elf dots and the tools), the level between it and the job bar at 16:9 on a letterbox, and the cards over the level
- * (start, end, the level list). The widths below count in text sizes above the standard one, as the settings window's
- * do: at twice the text a window is laid out as one half as wide.
+ * (start, end, the level list). The header's widths below count in text sizes above the standard one, as the settings
+ * window's do: at twice the text a window is laid out as one half as wide. The job bar takes its form from its own room
+ * and its texts as measured ([JobBarRules]).
  *
  * Frames run only while [active] (the window resumed and focused) and the round runs; a frame runs the steps due and
  * draws. The game's keys are the activity's ([GameKeys]), taken before anything in the window sees them.
@@ -154,7 +159,7 @@ internal fun GameWindow(session: GameSession, active: Boolean) {
                     LevelView(session, still)
                     Layers(session)
                 }
-                JobBar(session, wide)
+                JobBar(session)
             }
         }
     }
@@ -162,10 +167,11 @@ internal fun GameWindow(session: GameSession, active: Boolean) {
 
 /** The longest frame counted: a window that stood still for longer goes on from where it was. */
 private const val MAX_FRAME_S = 0.1
-/** Below these widths (in dp at the standard text size) the window drops what it can do without. */
+/** Below these widths (in dp at the standard text size) the header drops what it can do without. */
 private const val ONE_ROW = 1000f
-private const val KEYCAPS = 760f
 private const val NAMES = 640f
+/** The most of one job a level gives: the widest count a job button may show. */
+private val MOST_JOBS = Levels.all.maxOf { it.jobs.values.maxOrNull() ?: 0 }
 
 private val JOB_ICONS = mapOf(
     Job.CLIMB to "M5 3v18M14 20V7M10 11l4-4 4 4M5 8h3M5 14h3",
@@ -547,36 +553,83 @@ private fun Tile(s: GameSession, i: Int, finished: Boolean, modifier: Modifier) 
 
 // ---- The job bar
 
+// The job bar's texts, as drawn and as measured for its form (a keycap's as `Keycap` draws it).
+private val nameStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.type.strong.copy(fontSize = 15.sp)
+private val countStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.type.small
+private val smallCountStyle: TextStyle @Composable @ReadOnlyComposable
+    get() = Bento.type.help.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+private val endStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.type.strong.copy(fontSize = 14.5.sp)
+private val keyStyle: TextStyle @Composable @ReadOnlyComposable get() = Bento.type.help.copy(fontWeight = FontWeight.Medium)
+
+/**
+ * The job bar's form in a bar [width] wide ([JobBarRules]): what each of its parts needs, measured from the widest text
+ * it can show at the text size in use (every job's name, "None here" and every count a level can give, both of the end
+ * button's words), so the form stays as a count goes down or the end button asks again.
+ */
 @Composable
-private fun JobBar(s: GameSession, wide: Float) {
+private fun jobBarForm(width: Dp): JobBarRules.Form {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val names = Job.entries.map { stringResource(GameSession.nameOf(it)) }
+    val counts = listOf(stringResource(R.string.game_job_none)) + (1..MOST_JOBS).map { pluralStringResource(R.plurals.game_job_left, it, it) }
+    val keys = Job.entries.indices.map { "${it + 1}" }
+    val ends = listOf(stringResource(R.string.game_end_round), stringResource(R.string.game_end_round_again))
+    val name = nameStyle
+    val count = countStyle
+    val small = smallCountStyle
+    val end = endStyle
+    val key = keyStyle
+    val needs = remember(measurer, density, names, counts, ends, name, count, small, end, key) {
+        fun widest(texts: List<String>, style: TextStyle): Float =
+            with(density) { texts.maxOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }.toDp().value }
+        JobBarRules.needs(name = max(widest(names, name), widest(counts, count)), key = widest(keys, key), small = widest(counts, small),
+            end = widest(ends, end))
+    }
+    return JobBarRules.form(width.value - 2 * JobBarRules.PAD, needs)
+}
+
+/**
+ * The five job buttons and "Let them all go home", in the form the bar's room holds ([jobBarForm]): names and keycaps,
+ * names, or the counts alone with the name in what each says; the end button's words go last.
+ */
+@Composable
+private fun JobBar(s: GameSession) {
     val c = Bento.colors
     val left = s.shown.left
-    Row(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(horizontal = Space.l, vertical = Space.m),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Job.entries.forEachIndexed { i, job -> JobButton(s, job, left[i], "${i + 1}", wide, Modifier.weight(1f, fill = false).width(186.dp)) }
-        }
-        val interaction = remember { MutableInteractionSource() }
-        val confirm = s.confirm
-        val label = stringResource(if (confirm) R.string.game_end_round_again else R.string.game_end_round)
-        val named = wide >= NAMES
-        Row(Modifier.testTag("end-round").heightIn(min = 48.dp)
-            .states(interaction, radius = 12.dp)
-            .border(2.dp, if (confirm) c.accent else c.edge.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .background(if (confirm) c.soft else c.surface, RoundedCornerShape(12.dp))
-            .clickable(interaction, indication = null, enabled = s.phase == Phase.PLAY, role = Role.Button) { s.endRound() }
-            .semantics { if (!named) contentDescription = label }
-            .padding(horizontal = if (named) Space.l else Space.m),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PathIcon(ICON_HOME, if (s.phase == Phase.PLAY) c.primary else c.ink3)
-            if (named) Text(label, style = Bento.type.strong.copy(fontSize = 14.5.sp), color = if (s.phase == Phase.PLAY) c.primary else c.ink3, maxLines = lines())
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val form = jobBarForm(maxWidth)
+        Row(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(horizontal = JobBarRules.PAD.dp, vertical = Space.m),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JobBarRules.GAP.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(JobBarRules.GAP.dp), verticalAlignment = Alignment.CenterVertically) {
+                Job.entries.forEachIndexed { i, job ->
+                    JobButton(s, job, left[i], "${i + 1}", form.jobs, Modifier.weight(1f, fill = false).width(JobBarRules.BUTTON.dp))
+                }
+            }
+            val interaction = remember { MutableInteractionSource() }
+            val confirm = s.confirm
+            val label = stringResource(if (confirm) R.string.game_end_round_again else R.string.game_end_round)
+            val named = form.words
+            Row(Modifier.testTag("end-round").heightIn(min = 48.dp)
+                .states(interaction, radius = 12.dp)
+                .border(2.dp, if (confirm) c.accent else c.edge.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                .background(if (confirm) c.soft else c.surface, RoundedCornerShape(12.dp))
+                .clickable(interaction, indication = null, enabled = s.phase == Phase.PLAY, role = Role.Button) { s.endRound() }
+                .semantics { if (!named) contentDescription = label }
+                .padding(horizontal = if (named) JobBarRules.END_SIDE.dp else Space.m),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JobBarRules.END_GAP.dp)) {
+                PathIcon(ICON_HOME, if (s.phase == Phase.PLAY) c.primary else c.ink3, JobBarRules.END_SYMBOL.dp)
+                if (named) Text(label, style = endStyle, color = if (s.phase == Phase.PLAY) c.primary else c.ink3, maxLines = lines())
+            }
         }
     }
 }
 
-/** One job's button: its disc and symbol, its name and how many are left, its key; the chosen one stands out. */
+/**
+ * One job's button: its disc and symbol, and as [form] has it its name and how many are left and its key, or the count
+ * alone (its name in what it says); the chosen one stands out.
+ */
 @Composable
-private fun JobButton(s: GameSession, job: Job, left: Int, key: String, wide: Float, modifier: Modifier) {
+private fun JobButton(s: GameSession, job: Job, left: Int, key: String, form: JobForm, modifier: Modifier) {
     val c = Bento.colors
     val interaction = remember { MutableInteractionSource() }
     val chosen = s.job == job
@@ -594,22 +647,23 @@ private fun JobButton(s: GameSession, job: Job, left: Int, key: String, wide: Fl
         .clickable(interaction, indication = null, role = Role.Button) { s.choose(job) }
         .semantics { selected = chosen; contentDescription = said }
     val circle = @Composable {
-        Box(Modifier.size(40.dp).background(disc, CircleShape), contentAlignment = Alignment.Center) { PathIcon(JOB_ICONS.getValue(job), ink, 22.dp) }
+        Box(Modifier.size(JobBarRules.DISC.dp).background(disc, CircleShape), contentAlignment = Alignment.Center) { PathIcon(JOB_ICONS.getValue(job), ink, 22.dp) }
     }
-    if (wide < NAMES) {
-        Column(base.padding(horizontal = 6.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    if (form == JobForm.COUNTS) {
+        Column(base.padding(horizontal = JobBarRules.COUNTED_SIDE.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
             circle()
-            Text(count, style = Bento.type.help.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center), color = c.ink3, maxLines = lines())
+            Text(count, style = smallCountStyle, color = c.ink3, maxLines = lines())
         }
         return
     }
-    Row(base.padding(start = 10.dp, end = Space.m, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(base.padding(start = JobBarRules.NAMED_START.dp, end = JobBarRules.NAMED_END.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JobBarRules.NAMED_GAP.dp)) {
         circle()
         Column(Modifier.weight(1f, fill = false)) {
-            Text(name, style = Bento.type.strong.copy(fontSize = 15.sp), color = if (chosen) c.accent else c.ink, maxLines = lines())
-            Text(count, style = Bento.type.small, color = c.ink3, maxLines = lines())
+            Text(name, style = nameStyle, color = if (chosen) c.accent else c.ink, maxLines = lines())
+            Text(count, style = countStyle, color = c.ink3, maxLines = lines())
         }
-        if (wide >= KEYCAPS) Keycap(key)
+        if (form == JobForm.KEYCAPS) Keycap(key)
     }
 }
