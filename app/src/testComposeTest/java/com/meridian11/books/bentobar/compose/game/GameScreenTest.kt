@@ -4,7 +4,6 @@ import android.app.Application
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -25,10 +24,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
@@ -94,16 +91,23 @@ class GameScreenTest {
     private fun within(tag: String) = hasAnyAncestor(hasTestTag(tag))
     private fun press(tag: String) { tag(tag).performClick(); rule.waitForIdle() }
 
-    /** A key pressed while nothing in the window has the keyboard: the activity's own. */
+    /** A key pressed and let go, handed to the window as its views would get it: whether the window took the press. */
     private fun key(code: Int, meta: Int = 0): Boolean {
         var taken = false
         rule.runOnUiThread {
-            val down = KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta)
-            taken = activity.onKeyDown(code, down)
-            activity.onKeyUp(code, KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
+            taken = activity.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, meta))
+            activity.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, code, 0, meta))
         }
         rule.waitForIdle()
         return taken
+    }
+
+    /** A key as the system sends it, through the window's input stages ([WindowInput]), to whatever has the focus. */
+    private fun typed(code: Int) {
+        for (e in WindowInput.key(code)) {
+            rule.runOnUiThread { WindowInput.send(activity, e) }
+            rule.waitForIdle()
+        }
     }
 
     private fun steps(n: Int) { rule.runOnUiThread { session.run(n) }; rule.waitForIdle() }
@@ -181,8 +185,7 @@ class GameScreenTest {
         // While a control has the keyboard the keys are still the game's.
         tag("tool:levels").requestFocus()
         tag("tool:levels").assertIsFocused()
-        tag("tool:levels").performKeyInput { pressKey(Key.Three) }
-        rule.waitForIdle()
+        typed(KeyEvent.KEYCODE_3)
         assertEquals(Job.STOP, session.job)
         // The system's list of shortcuts names them, under the game's title, and the window takes every press it lists.
         val groups = mutableListOf<KeyboardShortcutGroup>()
@@ -218,17 +221,14 @@ class GameScreenTest {
         tag("note").assertDoesNotExist()
         // Space while a control has the keyboard pauses and goes on, and never presses that control.
         tag("tool:levels").requestFocus()
-        tag("tool:levels").performKeyInput { pressKey(Key.Spacebar) }
-        rule.waitForIdle()
+        typed(KeyEvent.KEYCODE_SPACE)
         assertTrue(session.paused)
         assertFalse("the focused Levels was not pressed", session.picker)
-        tag("tool:levels").performKeyInput { pressKey(Key.Spacebar) }
-        rule.waitForIdle()
+        typed(KeyEvent.KEYCODE_SPACE)
         assertFalse(session.paused)
         assertFalse(session.picker)
         // Enter presses it.
-        tag("tool:levels").performKeyInput { pressKey(Key.Enter) }
-        rule.waitForIdle()
+        typed(KeyEvent.KEYCODE_ENTER)
         assertTrue(session.picker)
         // F turns Faster on and off, and the button shows it.
         assertTrue(key(KeyEvent.KEYCODE_ESCAPE))

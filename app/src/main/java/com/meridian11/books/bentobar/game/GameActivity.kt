@@ -1,5 +1,6 @@
 package com.meridian11.books.bentobar.game
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -23,8 +24,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.type
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.meridian11.books.bentobar.R
@@ -40,8 +39,8 @@ import kotlin.random.Random
  *
  * The round lives in a [GameModel], so a new size or theme (the window made again) keeps it. Losing the window's focus
  * pauses it, and nothing goes on by itself: Space or Go on. Frames run only while the window is resumed, has the focus
- * and a round runs ([GameWindow]). The keys (1 to 5, Space, F, R, Esc) are [GameKeys], here while nothing in the window
- * has the keyboard and at the window's root while a control has it; the system's shortcut list names the same ones.
+ * and a round runs ([GameWindow]). The keys (1 to 5, Space, F, R, Esc) are [GameKeys], taken here before the window's
+ * views see them, whatever has the focus; the system's shortcut list names the same ones.
  */
 class GameActivity : ComponentActivity() {
     private lateinit var model: GameModel
@@ -61,7 +60,7 @@ class GameActivity : ComponentActivity() {
         keys = GameKeys(model.session)
         enableEdgeToEdge()
         captionInHeaderColor()
-        setContent { GameWindow(model.session, active = focused && resumed, onKey = keys::compose) }
+        setContent { GameWindow(model.session, active = focused && resumed) }
     }
 
     /** The system's caption on the header's ground, its buttons drawn for it; nothing of the game's is placed in it. */
@@ -90,10 +89,12 @@ class GameActivity : ComponentActivity() {
         if (!hasFocus) model.session.focusLost()
     }
 
-    // A key while nothing in the window has the keyboard; with a control focused, the window's root takes it first.
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = keys.down(keyCode, event) || super.onKeyDown(keyCode, event)
-
-    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = keys.up(keyCode, event) || super.onKeyUp(keyCode, event)
+    // Every key comes here before the window's views: a game key acts once and no focused control sees it (Space never
+    // presses the focused button too); any other goes on as usual (Tab, Enter on a control, the system's shortcuts).
+    // RestrictedApi: androidx's core ComponentActivity marks its override of the platform's public
+    // Activity.dispatchKeyEvent as the library's own; overriding the platform method and calling super is its normal use.
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = keys.take(event) || super.dispatchKeyEvent(event)
 
     /** The system's list of shortcuts, under the game's title: the keys that do something now ([GameKeys.listed]). */
     override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
@@ -362,13 +363,22 @@ class GameSession(private val won: (Int) -> Unit = {}) {
 /**
  * The game's keys (game.md, "Controls"): 1 to 5 choose Climb, Glide, Stop, Build, Dig; Space starts, pauses and goes on;
  * F turns Faster on and off; R restarts the level; Esc closes the level list. With Ctrl, Alt or Meta held a key is the
- * system's. A key held down does its thing once. What a press took, its release takes too, so a control that has the
- * keyboard never sees half of it (Space never presses a focused button).
+ * system's. A key held down does its thing once. Space and the job keys are the game's whatever they do now (Space
+ * on the end card does nothing, and presses nothing either); Esc only while the level list is open. What a press took,
+ * its release takes too, so a control that has the keyboard never sees half of it.
  */
 internal class GameKeys(private val session: GameSession) {
     private val taken = mutableSetOf<Int>()
 
-    fun down(code: Int, event: KeyEvent): Boolean {
+    /** Whether [event] is the game's: it acted on its press (once, not again while held), and its release goes with it. */
+    fun take(event: KeyEvent): Boolean = when (event.action) {
+        KeyEvent.ACTION_DOWN -> down(event)
+        KeyEvent.ACTION_UP -> taken.remove(event.keyCode)
+        else -> false
+    }
+
+    private fun down(event: KeyEvent): Boolean {
+        val code = event.keyCode
         if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
         if (event.repeatCount > 0) return code in taken
         val did = when (code) {
@@ -377,7 +387,7 @@ internal class GameKeys(private val session: GameSession) {
             KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_NUMPAD_3 -> { session.choose(Job.STOP); true }
             KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_NUMPAD_4 -> { session.choose(Job.BUILD); true }
             KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_NUMPAD_5 -> { session.choose(Job.DIG); true }
-            KeyEvent.KEYCODE_SPACE -> session.togglePause()
+            KeyEvent.KEYCODE_SPACE -> { session.togglePause(); true }
             KeyEvent.KEYCODE_F -> { session.toggleFast(); true }
             KeyEvent.KEYCODE_R -> { session.restart(); true }
             KeyEvent.KEYCODE_ESCAPE -> session.picker.also { if (it) session.showLevels(false) }
@@ -385,15 +395,6 @@ internal class GameKeys(private val session: GameSession) {
         }
         if (did) taken += code
         return did
-    }
-
-    fun up(code: Int, @Suppress("UNUSED_PARAMETER") event: KeyEvent): Boolean = taken.remove(code)
-
-    /** The window's root, before a focused control: the same keys. */
-    fun compose(e: androidx.compose.ui.input.key.KeyEvent): Boolean = when (e.type) {
-        KeyEventType.KeyDown -> down(e.nativeKeyEvent.keyCode, e.nativeKeyEvent)
-        KeyEventType.KeyUp -> up(e.nativeKeyEvent.keyCode, e.nativeKeyEvent)
-        else -> false
     }
 
     /** What the system's list shows: each key that does something now, with what it does. */
