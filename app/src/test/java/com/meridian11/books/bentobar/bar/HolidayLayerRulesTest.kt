@@ -393,7 +393,7 @@ class HolidayLayerRulesTest {
         }
     }
 
-    private fun Scene.thomasFrom(v: Visit?, geo: HolidayGeometry.Windows = g) = also { HolidayLayerRules.thomas(it, v?.elf, geo, screenLeft = 0) }
+    private fun Scene.thomasFrom(v: Visit?, geo: HolidayGeometry.Windows = g) = also { HolidayLayerRules.thomas(it, v, geo, screenLeft = 0) }
 
     private fun ownBox(s: Scene) = Box(s.ownLeft, s.ownTop, s.ownRight, s.ownBottom)
 
@@ -428,45 +428,57 @@ class HolidayLayerRulesTest {
     }
 
     /** Up exactly while he is drawn on the ground: walking, standing, an act there, sitting, napping, jumping; never else. */
-    @Test fun thomasHasHisOwnWindowExactlyWhileOnTheGround() {
+    /**
+     * Up exactly while a click on him can do something (2.5.1, the review's I1): he walks or stands on the ground between
+     * the sides' feet ([Visit.pokeable]), or a click's turn or jump is under way. Busy (an act, sitting, napping, the
+     * ground moving, Santa on his way), at the edge or off the ground he is the band's or a side's, as in 2.5.0, and a click
+     * there reaches the app beneath.
+     */
+    @Test fun thomasHasHisOwnWindowExactlyWhileAClickCanAct() {
         fun own(set: (Visit) -> Unit): Boolean {
             val v = visitOnG()
             set(v)
             return scene().thomasFrom(v).own
         }
-        assertTrue("walking in, his toe on the screen", own { it.step(frame) })
         assertTrue("walking", own { v -> v.runUntil { it.elf.x > 600f } })
         assertTrue("standing", own { v -> v.runUntil { it.elf.doing == Elf.Pose.STAND } })
-        assertTrue("an act on the ground", own { v -> v.runUntil { it.elf.x > 600f }; v.stage(Act.SNOWMAN); v.runUntil { it.act != null } })
-        assertTrue("sitting", own { v -> v.runUntil { it.elf.pose == Elf.Pose.SIT } })
-        assertTrue("napping", own { v -> v.step(frame); v.elf.napNow(); v.step(frame) })
-        assertTrue("jumping", own { v -> v.runUntil { it.elf.x > 600f }; v.poke(); v.run(0.4f); v.poke(); v.run(0.2f); assertTrue(v.elf.jumping) })
-        assertTrue("the ground moving under him", own { v -> v.runUntil { it.elf.x > 600f }; v.ground(1546f); v.step(frame); assertTrue(v.elf.groundMoving) })
+        assertTrue("a click's turn", own { v -> v.runUntil { it.elf.x > 600f }; v.poke(); v.step(frame); assertTrue(v.elf.tricking) })
+        assertTrue("a click's jump", own { v -> v.runUntil { it.elf.x > 600f }; v.poke(); v.run(0.4f); v.poke(); v.run(0.2f); assertTrue(v.elf.jumping) })
+        assertFalse("walking in, his toe on the screen", own { it.step(frame) })
+        assertFalse("an act on the ground", own { v -> v.runUntil { it.elf.x > 600f }; v.stage(Act.SNOWMAN); v.runUntil { it.act != null } })
+        assertFalse("a click's shovel", own { v ->
+            v.runUntil { it.elf.x > 600f }; v.poke(); v.run(0.4f); v.poke(); v.run(0.7f); assertEquals(Poke.SHOVEL, v.poke())
+        })
+        assertFalse("sitting", own { v -> v.runUntil { it.elf.pose == Elf.Pose.SIT } })
+        assertFalse("napping", own { v -> v.step(frame); v.elf.napNow(); v.step(frame) })
+        assertFalse("the ground moving under him", own { v -> v.runUntil { it.elf.x > 600f }; v.ground(1546f); v.step(frame); assertTrue(v.elf.groundMoving) })
+        assertFalse("Santa on his way", own { v -> v.runUntil { it.elf.x > 600f }; v.goHome(); v.step(frame) })
         assertFalse("climbing", own { v -> v.runUntil { it.elf.lift > 0f } })
         assertFalse("waving up a side", own { v -> v.runUntil { it.elf.pose == Elf.Pose.WAVE } })
         assertFalse("sliding down", own { v -> v.runUntil { it.elf.pose == Elf.Pose.SLIDE && it.elf.lift > 0f } })
-        assertFalse("hopping into the sleigh", own { v ->
-            v.runUntil { it.elf.x > 600f }
-            v.goHome()
-            v.runUntil(30f) { it.phase == Visit.Phase.HOP && it.elf.lift > 0f }
-        })
         assertFalse("riding", own { v -> v.runUntil { it.elf.x > 600f }; v.goHome(); v.runUntil(30f) { it.elf.riding } })
         assertFalse("gone", own { v -> v.runUntil { it.elf.x > 600f }; v.goHome(); v.runUntil(30f) { it.elf.gone } })
         assertFalse("no visit", scene().thomasFrom(null).own)
+        // Busy on the ground he is the band's, as in 2.5.0: the band is up for him and draws him.
+        val busy = visitOnG()
+        busy.runUntil { it.elf.pose == Elf.Pose.SIT }
+        val s = scene().thomasFrom(busy)
+        assertTrue(s.elfInOthers)
+        assertEquals(setOf(Win.GROUND), up(s))
         // Up a side he is drawn as before, in the side's window.
         val v = visitOnG()
         v.runUntil { it.elf.pose == Elf.Pose.WAVE }
-        val s = scene().thomasFrom(v)
-        assertTrue(s.elf)
-        assertEquals(setOf(Win.RIGHT), up(s))
+        val side = scene().thomasFrom(v)
+        assertTrue(side.elf)
+        assertEquals(setOf(Win.RIGHT), up(side))
     }
 
-    /** Its place: his box grown by 8 dp, held inside the screen; in a jump, the jump's whole height, and still. */
+    /** Its place: his box grown by 4 dp, held inside the screen; in a jump, the jump's whole height, and still. */
     @Test fun thomasWindowIsHisBoxGrownAndHeldInside() {
         for (density in listOf(1.5f, 3f)) {
             val geo = HolidayGeometry.of(Box(0, 0, 2560, 1600), statusBarH = 54, navInsetBottom = 84, density = density)
             val k = density / 1.5f
-            val m = kotlin.math.ceil(8f * density).toInt()
+            val m = kotlin.math.ceil(4f * density).toInt()
             val v = visitOnG(density, geo)
             v.runUntil { it.elf.x > 1000f }
             val s = Scene().apply { access = true; shows = true }.thomasFrom(v, geo)
@@ -492,11 +504,13 @@ class HolidayLayerRulesTest {
             s.thomasFrom(v, geo)
             assertEquals("back down, it is his box again", box.top - m, s.ownTop)
         }
-        // Walking in from past the left edge: held at the screen's edge.
+        // Just past the left side's foot, where a click first does something: held at the screen's edge.
         val v = visitOnG()
+        v.runUntil { it.pokeable }
         val s = scene().thomasFrom(v)
+        assertTrue(s.own)
         assertEquals(0, s.ownLeft)
-        assertEquals((-24f + 36f).toInt() + 12, s.ownRight)
+        assertEquals(kotlin.math.ceil(v.elf.x + 36f).toInt() + 6, s.ownRight)
     }
 
     private fun Visit.run(seconds: Float) = repeat(kotlin.math.round(seconds / frame).toInt()) { step(frame) }
@@ -557,5 +571,31 @@ class HolidayLayerRulesTest {
         assertFalse(HolidayLayerRules.lingers(ground, g, up(ground), drawn = emptySet()))
         val none = scene().thomasFrom(null)
         assertFalse(HolidayLayerRules.lingers(none, g, up(none), drawn = emptySet()))
+    }
+
+    /**
+     * Handed back from his own window to the ones he is in (the review's M2), he lingers in his own until each of those has
+     * drawn a frame since: one that drew before the hand-back drew him not yet, and would leave him out for a frame.
+     */
+    @Test fun hisOwnWindowWaitsForAFrameDrawnSinceTheHandBack() {
+        val h = HolidayLayerRules.HandBack()
+        val frames = IntArray(Win.entries.size)
+        frames[Win.RIGHT.ordinal] = 40
+        frames[Win.GROUND.ordinal] = 41
+        h.back(frames)
+        assertFalse("the band drew before he was handed to it", h.drawnSince(Win.GROUND, 41))
+        assertTrue("and once since", h.drawnSince(Win.GROUND, 42))
+        h.added(Win.LEFT)
+        assertFalse("a window just put up has drawn nothing", h.drawnSince(Win.LEFT, 0))
+        assertTrue(h.drawnSince(Win.LEFT, 1))
+        // With lingers: off the ground into the band that has drawn since the morning, his own stays for that frame.
+        val v = visitOnG()
+        v.runUntil { it.elf.lift > 0f }
+        val s = scene().thomasFrom(v)
+        val now = up(s)
+        fun since(f: IntArray) = Win.entries.filterTo(HashSet()) { h.drawnSince(it, f[it.ordinal]) }
+        assertTrue(HolidayLayerRules.lingers(s, g, now, since(frames)))
+        frames[Win.GROUND.ordinal]++
+        assertFalse(HolidayLayerRules.lingers(s, g, now, since(frames)))
     }
 }

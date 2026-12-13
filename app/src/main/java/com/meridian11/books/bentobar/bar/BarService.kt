@@ -243,9 +243,12 @@ class BarController(private val service: AccessibilityService) {
      * every move it makes. Found by where the layer put it ([HolidayGeometry.thomasListed]); none until a look found it.
      */
     private var thomasIds = emptySet<Int>()
+    /** Every window the last look listed: a window event of one no look has seen may be Thomas's, not known yet. */
+    private var seenIds = emptySet<Int>()
     /**
      * A look soon, to find Thomas's window while it moves and is not known yet: its moves, many a second, would else put
-     * every look off. Once a look missed it, the next waits [FIND_THOMAS_MS].
+     * every look off. Once a look missed it (it listed a window like his that matched none of his places), the next waits
+     * [FIND_THOMAS_MS].
      */
     private val findThomas = Runnable { check(full = false) }
     private var thomasMissedAt = 0L
@@ -471,14 +474,18 @@ class BarController(private val service: AccessibilityService) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 if (Log.isLoggable(EVENTS_TAG, Log.DEBUG)) Log.d(EVENTS_TAG, "windows changed id=${e.windowId} changes=0x${Integer.toHexString(e.windowChanges)} ours=${e.windowId in overlayIds}")
                 if (e.windowId in overlayIds) return // our own windows resizing
-                // Holiday cheer's Thomas window walking with him: nothing of the bar. Not known yet, a look finds it soon.
-                if (e.windowId in thomasIds) return
-                if (holiday.thomasUp && e.windowChanges and THOMAS_MOVES != 0 && !main.hasCallbacks(findThomas)) {
-                    main.postDelayed(findThomas, maxOf(150L, thomasMissedAt + FIND_THOMAS_MS - SystemClock.uptimeMillis()))
-                }
+                // Holiday cheer's Thomas window walking with him says nothing of the bar; a window no look has seen yet, while
+                // his is up, may be his, not known yet: a look finds it soon, and its moves don't put off a look on its way.
                 // Only windows appearing, going or moving can hide or cover the bar; titles, focus
                 // and stacking changes (every page load, every terminal command) can't.
-                if (e.windowChanges and RELEVANT == 0) return
+                val c = e.windowChanges
+                val does = HolidayGeometry.thomasEvent(e.windowId, thomasIds, seenIds, holiday.thomasUp,
+                    added = c and AccessibilityEvent.WINDOWS_CHANGE_ADDED != 0, removed = c and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0,
+                    bounds = c and AccessibilityEvent.WINDOWS_CHANGE_BOUNDS != 0, lookPending = main.hasCallbacks(quickCheck))
+                if (does and HolidayGeometry.FIND != 0 && !main.hasCallbacks(findThomas)) {
+                    main.postDelayed(findThomas, maxOf(150L, thomasMissedAt + FIND_THOMAS_MS - SystemClock.uptimeMillis()))
+                }
+                if (does and HolidayGeometry.LOOK == 0) return
                 // The status bar animates in and out: look again as the animation settles.
                 main.removeCallbacks(quickCheck)
                 for (delay in longArrayOf(100, 450, 900)) main.postDelayed(quickCheck, delay)
@@ -562,9 +569,11 @@ class BarController(private val service: AccessibilityService) {
         // Plain facts from here on: what kind each window is and where, and nothing of what is in it.
         val facts = all.map { StatusBarScan.fact(it) }
         // Holiday cheer's Thomas window is BentoBar's own and says nothing of the bar: left out, the windows and their facts alike.
-        val ids = HolidayGeometry.thomasListed(facts, holiday.thomasPlaced(), thomasIds)
+        val placed = holiday.thomasPlaced()
+        val ids = HolidayGeometry.thomasListed(facts, placed, thomasIds)
         thomasIds = ids
-        if (holiday.thomasUp && ids.isEmpty()) thomasMissedAt = SystemClock.uptimeMillis()
+        seenIds = facts.mapTo(HashSet()) { it.id }
+        if (HolidayGeometry.thomasMissed(facts, placed, ids)) thomasMissedAt = SystemClock.uptimeMillis()
         val windows = if (ids.isEmpty()) all else all.filterIndexed { i, _ -> facts[i].id !in ids }
         val listed = if (ids.isEmpty()) facts else facts.filter { it.id !in ids }
         overlayIds = listed.filter { it.kind == WindowFact.Kind.OVERLAY }.map { it.id }.toSet()
@@ -612,7 +621,8 @@ class BarController(private val service: AccessibilityService) {
                 "enabled=${cfg.enabled} interactive=$interactive locked=$locked)")
             leaveScreen()
         }
-        holidayLook(metrics, listed, s)
+        // A window like Thomas's that matched none of his places is no panel, taskbar or home screen to the effects.
+        holidayLook(metrics, HolidayGeometry.forEffects(listed, placed), s)
     }
 
     /**
@@ -1035,10 +1045,6 @@ class BarController(private val service: AccessibilityService) {
     }
 
     companion object {
-        private const val RELEVANT = AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_REMOVED or
-            AccessibilityEvent.WINDOWS_CHANGE_BOUNDS
-        /** What Holiday cheer's Thomas window does in the window list: it comes, and it moves with him. */
-        private const val THOMAS_MOVES = AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_BOUNDS
         /** After a look that missed Holiday cheer's Thomas window, the next one to find it waits this long, in ms. */
         private const val FIND_THOMAS_MS = 2_000L
     }

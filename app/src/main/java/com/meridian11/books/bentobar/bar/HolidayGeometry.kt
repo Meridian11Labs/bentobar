@@ -99,8 +99,11 @@ internal object HolidayGeometry {
     /** A snowman around the middle of its foot: its arms, the carrot, the scarf's end, the hat tilting as it melts. */
     val SNOWMAN = Reach(-20f, -60f, 20f, 3f)
 
-    /** Thomas's own window reaches this far around his box on every side, in dp: room for a click that just misses him. */
-    const val THOMAS_MARGIN_DP = 8f
+    /**
+     * Thomas's own window reaches this far around his box on every side, in dp: a little room for a click on a moving
+     * figure that just misses him (his box already holds the "!" and the shovel).
+     */
+    const val THOMAS_MARGIN_DP = 4f
 
     /**
      * Thomas's own window (2.5.1): his box with his feet at [x], [feetY] ([thomas]), [up] px more above his hat (a jump's
@@ -123,9 +126,10 @@ internal object HolidayGeometry {
 
     /**
      * Thomas's own window as the window list has it: Android lists a window that takes touches, so this one is listed
-     * where the effects' others are not. A listed window that is not an accessibility overlay, inside one of the places the
-     * layer put that window at lately ([placed]), with its top edge and its width (a taskbar over its foot cuts only its
-     * bottom off the listed box), or one found so before ([known]) that is still listed. Usually one; two for a moment
+     * where the effects' others are not. A listed window that is not an accessibility overlay, at one of the places the
+     * layer put that window at lately ([placed]): its top edge and its width within [LISTED_SLACK], its bottom no lower
+     * than that place's (the listed box is the window's own touchable region in its frame; the slack covers rounding and
+     * a box a frame or two behind); or one found so before ([known]) that is still listed. Usually one; two for a moment
      * while it is put up again over a window added after it (`HolidayLayer`), and none while it is down.
      */
     fun thomasListed(listed: List<WindowFact>, placed: List<Box>, known: Set<Int>): Set<Int> {
@@ -146,6 +150,65 @@ internal object HolidayGeometry {
 
     /** The listed box of Thomas's window may be off by this many px from where it was put (rounding, a frame's move). */
     const val LISTED_SLACK = 2
+
+    /**
+     * [w] may be Thomas's own window, whether or not it matched one of his [placed] places: a listed window that is no
+     * accessibility overlay, over one of those places, and no more than twice as wide or tall as the largest of them. The
+     * taskbar, the home screen and a panel are far larger. Such a window that matched nothing is left out of what the
+     * effects judge ([forEffects]) and makes a look a miss ([thomasMissed]).
+     */
+    fun thomasLike(w: WindowFact, placed: List<Box>): Boolean {
+        if (w.kind == WindowFact.Kind.OVERLAY || placed.isEmpty()) return false
+        var wide = 0
+        var tall = 0
+        var over = false
+        for (p in placed) {
+            wide = max(wide, p.width())
+            tall = max(tall, p.height())
+            if (w.box.intersects(p)) over = true
+        }
+        return over && w.box.width() <= 2 * wide && w.box.height() <= 2 * tall
+    }
+
+    /**
+     * A look missed Thomas's own window: it lists a window like his ([thomasLike]) that matched none of his places
+     * ([found] holds those that did). A list that has no such window yet missed nothing: it lags a little behind an add.
+     */
+    fun thomasMissed(listed: List<WindowFact>, placed: List<Box>, found: Set<Int>): Boolean =
+        listed.any { it.id !in found && thomasLike(it, placed) }
+
+    /**
+     * The window list as the effects judge it ([panelOver], [isTaskbar], [home], [fullScreenApp]): without a window like
+     * Thomas's own that matched none of his places. Listed by Android since it takes touches, unknown it would be a system
+     * panel over the band with the taskbar shown, and with it hidden a taskbar along the screen's bottom.
+     */
+    fun forEffects(listed: List<WindowFact>, placed: List<Box>): List<WindowFact> =
+        if (placed.isEmpty()) listed else listed.filter { !thomasLike(it, placed) }
+
+    /** [thomasEvent]: a look soon that finds Thomas's own window. */
+    const val FIND = 1
+    /** [thomasEvent]: the bar's quick look, started again (and so put off), as for any window coming, going or moving. */
+    const val LOOK = 2
+
+    /**
+     * What a window event [id] does while Thomas's own window may be [up] (2.5.1): [FIND], [LOOK], both or neither.
+     * - His own known window's ([his]) events: nothing; they say nothing of the bar.
+     * - A window the last look listed ([seen]): as in 2.5.0, a quick look if it came, went or moved, put off by the next.
+     * - A window no look has seen yet that comes or moves while his is up: a look soon to find his (it is most likely his,
+     *   just added or put up again), which nothing puts off; and its moves, many a second, don't put off a quick look
+     *   already on its way.
+     */
+    fun thomasEvent(
+        id: Int, his: Set<Int>, seen: Set<Int>, up: Boolean, added: Boolean, removed: Boolean, bounds: Boolean, lookPending: Boolean,
+    ): Int {
+        if (id in his) return 0
+        val unseen = up && id !in seen
+        var does = 0
+        if (unseen && (added || bounds)) does = does or FIND
+        val relevant = added || removed || bounds
+        if (relevant && !(unseen && bounds && !added && !removed && lookPending)) does = does or LOOK
+        return does
+    }
 
     /**
      * Thomas's box on the screen, with his feet at [x], [feetY] in the effects' frame (the screen's left edge [screenLeft],
@@ -260,7 +323,7 @@ internal object HolidayGeometry {
      * is not the status bar's ([barId]), not the taskbar where it rests and not one of the effects' own ([ours]; their
      * windows take no touch, and a window that takes none is not listed, but a list that had one must not hide them).
      * Thomas's own window, which takes a click and is listed, never gets here: `BarService.look` leaves it out of the list
-     * first ([thomasListed]).
+     * first ([thomasListed]), and one like it that matched none of his places too ([forEffects]).
      */
     fun panelOver(listed: List<WindowFact>, barId: Int?, over: List<Box>, screen: Box, ours: Collection<Box> = emptyList()): Boolean =
         listed.any { w ->

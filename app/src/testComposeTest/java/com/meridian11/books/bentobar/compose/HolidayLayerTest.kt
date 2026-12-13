@@ -130,6 +130,11 @@ class HolidayLayerTest {
     @Test fun thomasWalksInHisOwnWindowAndTheConfettiIsAlone() {
         HolidayChoices.update { it.copy(elf = true, lights = true) }
         look()
+        // Walking in past the left side's foot, where no click does anything yet, he is the band's, as in 2.5.0.
+        assertEquals(setOf("BentoBar snow ground", "BentoBar lights"), titles())
+        windows().forEach(::assertOverlay)
+        // On the ground beyond it, his own; the band goes once his own has drawn him.
+        idle(2_000)
         assertEquals(setOf(THOMAS, "BentoBar lights"), titles())
         windows().forEach(::assertOverlay)
         // Midnight (staged): the confetti's window is the only untouchable one while it flies, and his own lies over it.
@@ -167,7 +172,7 @@ class HolidayLayerTest {
         ShadowSettings.setCanDrawOverlays(true)
         HolidayItem.askAccess()
         idle()
-        assertEquals(setOf(THOMAS, "BentoBar lights"), titles())
+        assertTrue("${titles()}", titles() == setOf(THOMAS, "BentoBar lights") || titles() == setOf("BentoBar snow ground", "BentoBar lights"))
         // Taken back: they go.
         ShadowSettings.setCanDrawOverlays(false)
         HolidayItem.askAccess()
@@ -405,9 +410,10 @@ class HolidayLayerTest {
     private fun pokeable() = layer.dump().contains("pokeable=true")
 
     /**
-     * Thomas walking on the ground has a window of his own around him, his box and 8 dp on every side, that takes a click:
-     * he turns round, then jumps (and takes no click mid-jump), then gets his shovel out. A drag, a hold and the mouse's
-     * other button are nothing. The pointer over him is a hand while a click would do something.
+     * Thomas walking on the ground has a window of his own around him, his box and 4 dp on every side, that takes a click:
+     * he turns around, then jumps (and takes no click mid-jump), then gets his shovel out. A drag, a hold and the mouse's
+     * other button are nothing. The pointer over him is a hand while a click would do something. Busy with the shovel he
+     * has no window of his own: the band draws him, and a click there reaches the app beneath.
      */
     @Test fun aClickOnThomasPokesHim() {
         HolidayChoices.update { it.copy(elf = true) }
@@ -417,7 +423,7 @@ class HolidayLayerTest {
         assertOverlay(v)
         val p = params(v)
         val density = app.resources.displayMetrics.density
-        assertEquals("his box, 72 board px wide, and 8 dp either side", ((72 + 2 * 8 * 1.5f) * density / 1.5f).roundToInt().toFloat(), p.width.toFloat(), 2f)
+        assertEquals("his box, 72 board px wide, and 4 dp either side", ((72 + 2 * 4 * 1.5f) * density / 1.5f).roundToInt().toFloat(), p.width.toFloat(), 2f)
         assertTrue(layer.dump(), layer.dump().contains("thomas=[${p.x},${p.y}][${p.x + p.width},${p.y + p.height}]"))
         assertTrue(layer.dump(), pokeable())
         assertEquals(PointerIcon.getSystemIcon(app, PointerIcon.TYPE_HAND), v.pointerIcon)
@@ -427,7 +433,7 @@ class HolidayLayerTest {
         press(v, heldMs = 2_000)
         press(v, button = MotionEvent.BUTTON_SECONDARY)
         assertEquals("he walks on", 1, windows().count { params(it).title == THOMAS })
-        // A click: he turns round (the round goes on the other way, and he is still pokeable).
+        // A click: he turns around (the round goes on the other way, and he is still pokeable).
         press(v)
         idle(400)
         assertTrue(pokeable())
@@ -438,10 +444,16 @@ class HolidayLayerTest {
         assertEquals("nothing: mid-jump", layer.pokeSaid())
         assertEquals(null, thomas().pointerIcon)
         idle(600)
-        // The next: the shovel.
+        // The next: the shovel. Busy, he is handed back to the band, and his own window goes once the band has drawn him.
         assertEquals("shovel", layer.pokeSaid())
         assertTrue(layer.dump(), layer.dump().contains("act=shovel"))
         assertEquals("nothing: busy (shovel)", layer.pokeSaid())
+        idle(200)
+        assertEquals(setOf("BentoBar snow ground"), titles())
+        assertTrue(layer.dump(), layer.dump().contains("thomas=down"))
+        // Done with it and walking again, his own comes back.
+        idleWhile(60_000) { THOMAS !in titles() }
+        assertTrue(layer.dump(), pokeable())
     }
 
     /**
