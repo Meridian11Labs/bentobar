@@ -57,9 +57,22 @@
     <!-- While Thomas visits: the minutes left, rounded up. -->
     <string name="holiday_elf_left">%1$d min left</string>
     <string name="holiday_elf_no_end">Until you send him home</string>
+    <!-- The Thomas line's detail while Santa's sleigh is on its way to take him home. -->
+    <string name="holiday_elf_going">Going home</string>
+    <!-- Thomas's tricks: under him in the menu while he is on, and in the options with a line of help each. -->
+    <string name="holiday_deer">Reindeer drops by</string>
+    <string name="holiday_deer_help">Now and then; Thomas hides up a side until it trots off</string>
+    <string name="holiday_shovel">Shovels the drift</string>
+    <string name="holiday_shovel_help">He clears a stretch where the snow is deep</string>
+    <string name="holiday_snowman">Builds a snowman</string>
+    <string name="holiday_snowman_help">Now and then; it melts after he goes home</string>
     <string name="holiday_lights">String lights</string>
     <string name="holiday_confetti">Confetti at midnight</string>
     <string name="holiday_confetti_detail">New Year\'s Eve</string>
+    <!-- The menu's line that opens the game, To the sleigh, in a window of its own. -->
+    <string name="holiday_play">Play with Thomas</string>
+    <!-- While Android hasn't given Display over other apps: the first line of the menu and of the item's options, with Allow. -->
+    <string name="holiday_ask">Snow down the sides, Thomas the elf, string lights and confetti draw over the edges of other apps, so Android asks you to allow that once.</string>
     <!-- %1$s: the season's last day as the device writes it ("January 6"). -->
     <string name="holiday_note">Pauses while an app is full screen or a panel is open. The season ends on %1$s.</string>
     <string name="holiday_paused_motion">Paused: No animations is on</string>
@@ -80,7 +93,7 @@
     <string name="holiday_lights_warm">Warm white</string>
     <string name="holiday_lights_mint">BentoBar mint</string>
     <!-- About › Privacy, item by item. -->
-    <string name="holiday_privacy">Holiday cheer draws snow down the sides, Thomas the elf, string lights and confetti over the edges of other apps, with Android\'s Display over other apps access, which it asks for when you switch one of them on (the confetti from the day after Christmas). They take no click or touch and read nothing on the screen. While one of them is up, Android shows its own silent notification, BentoBar is displaying over other apps. Which of them you switch on stays on this device: not in your layout, a copied layout or a backup. Nothing is sent.</string>
+    <string name="holiday_privacy">Holiday cheer draws snow down the sides, Thomas the elf and his visitors, string lights and confetti over the edges of other apps, with Android\'s Display over other apps access, which it asks for when you add the item, and in its menu while the access is missing. They take no click or touch and read nothing on the screen. While one of them is up, Android shows its own silent notification, BentoBar is displaying over other apps. Which of them you switch on stays on this device: not in your layout, a copied layout or a backup. Play with Thomas, its game, is a window of its own that needs no access and keeps only which of its levels you finished, on this device. Nothing is sent.</string>
     <!-- %1$s: the season's last day as the device writes it ("January 6"). -->
     <string name="holiday_options_note">These belong to this device: a layout copied to another one turns nothing on. Effects pause while an app is full screen or a panel is open, in Presenting mode and with No animations; removing the item ends them, and the season ends on %1$s.</string>
 </resources>

@@ -9,6 +9,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -20,6 +21,9 @@ import kotlin.math.sin
  * The effects live in the layer's frame (the screen's left edge, the status bar's lower edge); each window passes its
  * offset from that frame ([dx], [dy]: minus its own place in it), so Thomas and the snow cross from one window into the
  * next without a seam, and what lies outside a window's canvas is not drawn at all.
+ *
+ * Thomas's acts (2.5, docs/design/2.5/acts.md) are [acts]: Thomas in his new poses with the shovel and the "!" here, the
+ * reindeer, Santa's sleigh and the snowman in [ActsPaint].
  */
 object HolidayPaint {
     // Snow: white with a cool grey rim, so it shows on a white page too.
@@ -42,6 +46,14 @@ object HolidayPaint {
     private const val GOLD = 0xFFE8B64A.toInt()
     private const val SHOE = 0xFF5A3A22.toInt()
     private const val CHEEK = 0x73D65454 // rgba(214,84,84,0.45)
+    // His shovel.
+    private const val HANDLE = 0xFFA0703F.toInt()
+    private const val BLADE = 0xFFC8323C.toInt()
+    /** The shovel's push: his legs step until this far into a scoop. */
+    private const val SHOVEL_PUSH = 0.35f
+    /** The "!" over his head: this far ahead of his feet, and this far up. */
+    private const val BUBBLE_X = 2f
+    private const val BUBBLE_UP = 60f
 
     // Lights.
     private const val WIRE = 0xFF1C2B22.toInt()
@@ -259,55 +271,105 @@ object HolidayPaint {
 
     // ---- Thomas -----------------------------------------------------------------------------------------------------
 
-    /** Thomas as he stands in [e], moved by [dx], [dy] into the window's canvas; nothing once he is gone. */
+    /**
+     * Thomas as he stands in [e], moved by [dx], [dy] into the window's canvas, with the "!" over his head while it shows;
+     * nothing once he is gone, or while he rides in Santa's sleigh (the sleigh draws him, [ActsPaint]).
+     */
     fun elf(c: Canvas, e: Elf, dx: Float, dy: Float) {
-        if (e.gone) return
+        if (e.gone || e.riding) return
         val k = e.density / 1.5f
         val x = dx + e.x
         val y = dy + e.y
-        // His box with the hat, a raised arm, and a nap's z's: about 30 by 64 of the board's px around his feet.
-        if (c.quickReject(x - 26f * k, y - 66f * k, x + 26f * k, y + 6f * k)) return
+        val r = HolidayGeometry.THOMAS
+        if (c.quickReject(x + r.left * k, y + r.top * k, x + r.right * k, y + r.bottom * k)) return
         c.save()
         c.translate(x, y)
         c.scale(e.facing * k, k)
-        thomas(c, e.pose, e.t, e.facing)
+        thomas(c, e, e.pose, e.facing)
         c.restore()
+        if (e.bubble >= 0f) bubble(c, x + e.facing * BUBBLE_X * k, y - BUBBLE_UP * k, e.bubbleScale * k)
     }
 
     /**
-     * The board's `elf()` in its own px (about 47 tall from his soles to his hat's tip), his feet at 0, 0, facing right:
-     * the back arm and leg, the tunic and belt, the front leg, the front arm (after the head when it is raised, so it
-     * comes in front of it), the head with its ear, cheek, eye, smile, hat, pompom and fur band, and a nap's z's.
+     * Thomas's acts over the screen (docs/design/2.5/acts.md), moved by [dx], [dy] into the window's canvas, in the board's
+     * order: the snowman ([kept] after the visit, else the visit's own) with a ball left lying beside it, the reindeer,
+     * Thomas, the ball in the making, Santa's sleigh with its team, and the snow the acts throw about. Each is drawn by
+     * every window it overlaps, as Thomas is.
      */
-    private fun thomas(c: Canvas, pose: Elf.Pose, t: Float, facing: Int) {
+    fun acts(c: Canvas, v: Visit?, kept: Snowman?, dx: Float, dy: Float) {
+        val sm = v?.snowman ?: kept
+        if (sm != null) ActsPaint.snowman(c, sm, dx, dy)
+        if (v == null) return
+        v.deer?.let { ActsPaint.deer(c, it, dx, dy) }
+        elf(c, v.elf, dx, dy)
+        if (sm != null) ActsPaint.ballInMaking(c, sm, dx, dy)
+        v.sleigh?.let { ActsPaint.team(c, it, v.elf, dx, dy) }
+        ActsPaint.bits(c, v, dx, dy)
+    }
+
+    /**
+     * The board's `elf()` in its own px (about 47 tall from his soles to his hat's tip), his feet at 0, 0, facing right,
+     * in [pose] (the sleigh draws him riding, whatever he is doing): the back arm and leg, the tunic and belt, the front
+     * leg, the front arm (after the head when it is raised or holds the shovel, so it comes in front of them), the head
+     * with its ear, cheek, eye, smile, hat, pompom and fur band, the shovel, and a nap's z's.
+     *
+     * The rig is the board's: his limbs at angles from straight down (+ forward) by the pose, swinging by his stride's
+     * phase as he walks, runs, climbs or pushes; leaning forward as he runs, pushes, packs or shovels; his arms aimed at the
+     * point he reaches for (`Elf.aimX`, `aimY`); his head tipped by `Elf.look`.
+     */
+    internal fun thomas(c: Canvas, e: Elf, pose: Elf.Pose, facing: Int) {
+        val t = e.t
+        val sn = sin(e.stride)
+        val pi = PI.toFloat()
         var legFront = 0f
         var legBack = 0f
         var armFront = 0.25f
         var armBack = -0.15f
         var bob = 0f
         var sit = 0f
-        var tilt = 0f
+        var tilt = e.look
+        var lean = 0f
         var awake = true
-        val pi = PI.toFloat()
+        var tool = false
         when (pose) {
             Elf.Pose.WALK -> {
-                val s = sin(t * 8f)
-                legFront = s * 0.55f
-                legBack = -s * 0.55f
-                armFront = -s * 0.6f
-                armBack = s * 0.6f
-                bob = abs(s) * 1.1f
+                legFront = sn * 0.55f
+                legBack = -sn * 0.55f
+                armFront = -sn * 0.6f
+                armBack = sn * 0.6f
+                bob = abs(sn) * 1.1f
+            }
+            Elf.Pose.RUN -> {
+                legFront = sn * 0.95f
+                legBack = -sn * 0.95f
+                armFront = -sn
+                armBack = sn
+                bob = abs(sn) * 2f
+                lean = 0.16f
             }
             Elf.Pose.STAND -> {
                 armFront = 0.15f
                 armBack = -0.1f
             }
+            Elf.Pose.SURPRISED -> {
+                legFront = 0.28f
+                legBack = -0.28f
+                armFront = 2.5f
+                armBack = -2.3f
+                bob = e.startle
+            }
             Elf.Pose.CLIMB -> {
-                val s = sin(t * 6f)
-                legFront = 0.9f + s * 0.5f
-                legBack = 0.9f - s * 0.5f
-                armFront = pi - 0.75f + s * 0.25f
-                armBack = pi + 0.55f - s * 0.25f
+                legFront = 0.9f + sn * 0.5f
+                legBack = 0.9f - sn * 0.5f
+                armFront = pi - 0.75f + sn * 0.25f
+                armBack = pi + 0.55f - sn * 0.25f
+            }
+            Elf.Pose.CLING -> {
+                legFront = 1.05f
+                legBack = 0.7f
+                armFront = pi - 0.8f
+                armBack = pi + 0.5f
+                tilt = 0.22f
             }
             Elf.Pose.WAVE -> {
                 legFront = 0.7f
@@ -315,16 +377,22 @@ object HolidayPaint {
                 armFront = pi - 0.95f + sin(t * 12f) * 0.45f
                 armBack = pi + 0.5f
             }
+            Elf.Pose.CHEER -> {
+                legFront = 0.1f
+                legBack = -0.1f
+                armFront = pi - 0.95f + sin(t * 12f) * 0.45f
+                armBack = -0.15f
+            }
             Elf.Pose.SLIDE -> {
                 legFront = 0.35f
                 legBack = 0.55f
                 armFront = pi - 0.7f
                 armBack = pi + 0.5f
             }
-            Elf.Pose.SIT -> {
+            Elf.Pose.SIT, Elf.Pose.RIDE -> {
                 legFront = 1.45f
                 legBack = 1.3f
-                armFront = 0.5f
+                armFront = if (pose == Elf.Pose.RIDE && e.waving) pi - 0.95f + sin(t * 12f) * 0.45f else 0.5f
                 armBack = 0.7f
                 sit = 7f
             }
@@ -337,10 +405,62 @@ object HolidayPaint {
                 tilt = 0.32f
                 awake = false
             }
+            Elf.Pose.HOP -> {
+                legFront = 0.95f
+                legBack = 1.3f
+                armFront = pi - 0.55f
+                armBack = pi + 0.65f
+            }
+            Elf.Pose.PUSH -> {
+                legFront = sn * 0.4f
+                legBack = -sn * 0.4f
+                lean = 0.2f
+            }
+            Elf.Pose.PACK -> {
+                legFront = 0.25f
+                legBack = -0.05f
+                lean = 0.12f
+            }
+            Elf.Pose.LIFT -> {
+                legFront = sn * 0.25f
+                legBack = -sn * 0.25f
+            }
+            Elf.Pose.REACH -> {
+                legFront = 0.12f
+                legBack = -0.12f
+                armFront = 0.4f
+                armBack = 0.2f
+            }
+            Elf.Pose.SHOVEL -> {
+                val s = e.shovel
+                if (s.at < SHOVEL_PUSH) {
+                    legFront = sn * 0.3f
+                    legBack = -sn * 0.3f
+                } else {
+                    legFront = 0.2f
+                    legBack = -0.15f
+                }
+                lean = s.lean
+                armFront = s.front
+                // The back arm reaches for the grip, from its shoulder.
+                armBack = atan2(s.gripX + 3.2f, s.gripY + 19.5f)
+                tool = true
+            }
         }
+        if (e.aiming && (pose == Elf.Pose.PUSH || pose == Elf.Pose.PACK || pose == Elf.Pose.LIFT || pose == Elf.Pose.REACH)) {
+            // The point he reaches for, in his leaning frame, from his shoulders.
+            val cl = cos(lean)
+            val sl = sin(lean)
+            val ax = e.aimX * cl + e.aimY * sl
+            val ay = -e.aimX * sl + e.aimY * cl
+            val sy = -19.5f - bob + sit
+            armFront = atan2(ax - 3.2f, ay - sy)
+            if (pose != Elf.Pose.REACH) armBack = atan2(ax - 1f + 3.2f, ay + 1f - sy)
+        }
+        if (lean != 0f) c.rotate(Math.toDegrees(lean.toDouble()).toFloat())
         c.translate(0f, -bob + sit)
         val hipY = -9.5f
-        val raised = cos(armFront) < -0.2f
+        val late = cos(armFront) < -0.2f || tool
 
         limb(c, -3.2f, -19.5f, armBack, 9f, 2.8f, SLEEVE_BACK)
         mitt(c)
@@ -368,14 +488,14 @@ object HolidayPaint {
         limb(c, 1.2f, hipY, legFront, 9.5f, 2.9f, RED)
         shoe(c)
         stripes(c, 1.2f, hipY, legFront, 9.5f)
-        if (!raised) {
+        if (!late) {
             limb(c, 3.2f, -19.5f, armFront, 9f, 2.8f, TUNIC)
             mitt(c)
         }
 
         c.save()
         c.translate(1f, -27.5f)
-        c.rotate(Math.toDegrees(tilt.toDouble()).toFloat())
+        if (tilt != 0f) c.rotate(Math.toDegrees(tilt.toDouble()).toFloat())
         // The ear, pointed back, then the head over it.
         path.rewind()
         path.moveTo(-4.4f, -1.2f)
@@ -429,7 +549,8 @@ object HolidayPaint {
         c.drawPath(path, line)
         c.restore()
 
-        if (raised) {
+        if (tool) shovel(c, e.shovel)
+        if (late) {
             limb(c, 3.2f, -19.5f, armFront, 9f, 2.8f, TUNIC)
             mitt(c)
         }
@@ -445,6 +566,92 @@ object HolidayPaint {
             }
             c.restore()
         }
+    }
+
+    /**
+     * The little shovel in his front hand, grown in by [Elf.Shovel.show] around his mitt: a wooden handle through the mitt
+     * with a crossbar grip at its back end, a red blade at its front, and the scoop riding on the blade.
+     */
+    private fun shovel(c: Canvas, s: Elf.Shovel) {
+        val show = s.show
+        if (show <= 0f) return
+        val hx = s.handX
+        val hy = s.handY
+        val ux = sin(s.handle)
+        val uy = cos(s.handle)
+        // Across the handle.
+        val nx = -uy
+        val ny = ux
+        c.save()
+        c.translate(hx, hy)
+        c.scale(show, show)
+        c.translate(-hx, -hy)
+        val gx = s.gripX
+        val gy = s.gripY
+        val bx = s.bladeX
+        val by = s.bladeY
+        val ex = bx - ux * 4f
+        val ey = by - uy * 4f
+        line.color = OUT
+        line.strokeWidth = 3.1f
+        c.drawLine(gx, gy, ex, ey, line)
+        line.color = HANDLE
+        line.strokeWidth = 1.6f
+        c.drawLine(gx, gy, ex, ey, line)
+        line.color = OUT
+        line.strokeWidth = 2f
+        c.drawLine(gx + nx * 2.2f, gy + ny * 2.2f, gx - nx * 2.2f, gy - ny * 2.2f, line)
+        path.rewind()
+        path.moveTo(bx - ux * 5.5f + nx * 3.6f, by - uy * 5.5f + ny * 3.6f)
+        path.lineTo(bx + nx * 3.2f, by + ny * 3.2f)
+        path.lineTo(bx - nx * 3.2f, by - ny * 3.2f)
+        path.lineTo(bx - ux * 5.5f - nx * 3.6f, by - uy * 5.5f - ny * 3.6f)
+        path.close()
+        fill.color = BLADE
+        c.drawPath(path, fill)
+        outline(c, 0.9f)
+        val rr = s.load
+        if (rr > 0f) {
+            val cx = bx - ux * 2.5f
+            val cy = by - uy * 2.5f - rr * 0.6f
+            fill.color = DRIFT
+            c.drawCircle(cx, cy, rr, fill)
+            line.tone(RIM, RIM_ALPHA)
+            line.strokeWidth = 0.8f
+            c.drawCircle(cx, cy, rr, line)
+        }
+        c.restore()
+    }
+
+    /**
+     * The "!" over his head as the reindeer's bell is heard, at [x], [y] (its middle) and [scale] (the pop, times
+     * density / 1.5): a white round with a small tail, outlined, and a red mark in it.
+     */
+    private fun bubble(c: Canvas, x: Float, y: Float, scale: Float) {
+        if (scale <= 0f) return
+        c.save()
+        c.translate(x, y)
+        c.scale(scale, scale)
+        fill.color = FUR
+        line.color = OUT
+        line.strokeWidth = 1f
+        c.drawCircle(0f, 0f, 6.4f, fill)
+        c.drawCircle(0f, 0f, 6.4f, line)
+        path.rewind()
+        path.moveTo(-1.6f, 5.6f)
+        path.lineTo(-3.4f, 9.2f)
+        path.lineTo(0.6f, 6.2f)
+        path.close()
+        c.drawPath(path, fill)
+        c.drawPath(path, line)
+        // The round again, over the tail's inner edge.
+        c.drawCircle(0f, 0f, 5.8f, fill)
+        line.color = RED
+        line.strokeWidth = 2.1f
+        c.drawLine(0f, -3.6f, 0f, 0.8f, line)
+        fill.color = RED
+        c.drawCircle(0f, 3.3f, 1.15f, fill)
+        c.restore()
     }
 
     /** Strokes [path] in the outline color at [width]. */

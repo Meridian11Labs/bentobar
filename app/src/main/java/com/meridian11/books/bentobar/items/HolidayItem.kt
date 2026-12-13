@@ -20,8 +20,9 @@ import kotlinx.coroutines.flow.update
  *
  * The choices are the device's ([HolidayChoices]), never the item's options, so a copied layout turns nothing on; what
  * runs is [HolidayRun]'s. Every effect but snow in the bar draws over other apps and needs "Display over other apps"
- * ([Access.OVERLAY]); the menu and the options say so while one of them is on and it is not given. Removing the item ends
- * the effects; the bar merely hiding ends nothing (the layer hides them meanwhile).
+ * ([Access.OVERLAY]); the menu and the options lead with the ask whenever it is not given, in the season, and its own
+ * Allow is remembered, so that the access arriving switches the main effects on ([HolidayRules.afterAllow]). Removing the
+ * item ends the effects; the bar merely hiding ends nothing (the layer hides them meanwhile).
  */
 object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNIT, R.string.item_holiday_desc) {
     override val group = ItemGroup.TOOLS
@@ -48,9 +49,13 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
         }
     }
 
-    /** Removed from the bar: the effects end (Undo brings the item back, not them). How they were set is kept. */
+    /**
+     * Removed from the bar: the effects end (Undo brings the item back, not them), and a press of its Allow is forgotten.
+     * How they were set is kept.
+     */
     override fun settle(why: Settle) {
-        if (why == Settle.LEFT_LAYOUT) HolidayChoices.update { it.copy(barSnow = false, sides = false, elf = false, lights = false) }
+        if (why == Settle.LEFT_LAYOUT)
+            HolidayChoices.update { it.copy(barSnow = false, sides = false, elf = false, lights = false, asked = false) }
     }
 
     // ---- "Display over other apps"
@@ -65,12 +70,14 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
     /**
      * Asks Android whether "Display over other apps" is given, and puts the answer in [Setup]'s state, where the menu, the
      * settings and the effects' layer observe it: it may have been given in Android's settings with BentoBar's window shut.
+     * Given after a press of the item's own Allow, the main effects come on ([HolidayRules.afterAllow]).
      */
     internal fun askAccess() {
         val given = granted()
         Setup.state.update { s ->
             if ((Access.OVERLAY in s.access) == given) s else s.copy(access = if (given) s.access + Access.OVERLAY else s.access - Access.OVERLAY)
         }
+        HolidayChoices.update { HolidayRules.afterAllow(it, given) }
     }
 
     /** Whether the menu counts the access as given: as [Setup] observes it, or as a debug build staged it. */
@@ -90,9 +97,22 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
         if (at == null || now - at >= 5_000L || now < at) { askedAt = now; askAccess() }
     }
 
-    @Composable override fun wantsNow(item: ItemConfig, access: Access): Boolean {
-        val s by HolidayChoices.state.collectAsState()
-        return access != Access.OVERLAY || HolidayRules.wantsOverlay(s, HolidayRules.local(clock()))
+    /**
+     * Whether the item asks for [access] while Android hasn't given it: "Display over other apps" whenever it is in its
+     * season, with every effect off as much as with one on, so that the ask comes first and an effect switched on shows.
+     */
+    internal fun asks(access: Access): Boolean = access != Access.OVERLAY || offered(clock())
+
+    @Composable override fun wantsNow(item: ItemConfig, access: Access): Boolean = asks(access)
+
+    // The ask in Holiday cheer's own words, which name what draws over other apps, with a plain Allow.
+    override fun explain(access: Access): Int = if (access == Access.OVERLAY) R.string.holiday_ask else super.explain(access)
+
+    override fun allow(access: Access): Int = if (access == Access.OVERLAY) R.string.common_allow else super.allow(access)
+
+    /** Its own Allow: remembered, the device's and never the layout's, until the access is next found given. */
+    override fun onAllow(access: Access) {
+        if (access == Access.OVERLAY) HolidayChoices.update { it.copy(asked = true) }
     }
 
     override val menu: @Composable (ItemConfig, MenuHost) -> Unit = { _, host -> HolidayMenu(host) }
@@ -109,8 +129,14 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
     /**
      * `holiday`: the choices and what runs. `holiday stage barsnow|sides|drift|elf|nap|lights|midnight|noaccess`: switches
      * that on (each on top of the last), with the access counted as given in the menu but for `noaccess`; `drift`, `nap`
-     * and `midnight` also stage what only the layer shows ([HolidayRun.staged]). `holiday off` or `holiday stage off`
-     * puts the choices back as they were before the first stage.
+     * and `midnight` also stage what only the layer shows ([HolidayRun.staged]). Thomas's acts likewise (2.5, acts.md):
+     * `deer` (the reindeer drops by), `shovel` (snow down the sides and a drift deep enough in his nearer corner, and he
+     * shovels it), `snowman` (he builds one, in the place of one that stands) and `santa` (Santa comes for him at once);
+     * each switches Thomas on, and starts at the next moment the act may. `holiday off` or `holiday stage off` puts the
+     * choices back as they were before the first stage.
+     *
+     * Those layer-only looks aren't in [stages]: what they change is drawn over other apps, not in the menu, which a stage
+     * there must change (`MenuCompositionTest`).
      */
     override fun debug(args: List<String>): String? = when {
         args.isEmpty() -> said()
@@ -124,11 +150,12 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
             "barsnow" -> { s -> s.copy(barSnow = true) }
             "sides" -> { s -> s.copy(sides = true) }
             "drift" -> { s -> s.copy(sides = true, settle = true) }
-            "elf", "nap" -> { s -> s.copy(elf = true) }
+            "elf", "nap", "deer", "snowman", "santa" -> { s -> s.copy(elf = true) }
+            "shovel" -> { s -> s.copy(elf = true, sides = true, settle = true) }
             "lights" -> { s -> s.copy(lights = true) }
             "midnight" -> { s -> s.copy(confetti = true) }
-            // The menu says the access is missing only while an effect that asks for it is on: the lights do on any date.
-            "noaccess" -> { s -> if (HolidayRules.wantsOverlay(s, HolidayRules.local(clock()))) s else s.copy(lights = true) }
+            // The menu says the access is missing whatever is on.
+            "noaccess" -> { s -> s }
             else -> return null
         }
         if (beforeStaging == null) beforeStaging = HolidayChoices.state.value
@@ -145,15 +172,17 @@ object HolidayItem : ItemType("holiday", R.string.item_holiday_title, Sym.AC_UNI
         beforeStaging = null
     }
 
-    private val LAYER_LOOKS = setOf("drift", "nap", "midnight")
+    private val LAYER_LOOKS = setOf("drift", "nap", "midnight", "deer", "shovel", "snowman", "santa")
 
     private fun said(): String {
         val s = HolidayChoices.state.value
         val now = HolidayRun.clock()
         fun left(until: Long?) = until?.let { "${(it - now) / 1000}s" } ?: "none"
         return "holiday: barSnow=${s.barSnow} sides=${s.sides} amount=${s.amount.id} settle=${s.settle} snowFor=${s.snowFor.id} " +
-            "elf=${s.elf} elfFor=${s.elfFor.id} lights=${s.lights} lightColors=${s.lightColors.id} confetti=${s.confetti}; " +
-            "sidesLeft=${left(HolidayRun.sidesUntil.value)} elfLeft=${left(HolidayRun.elfUntil.value)} drift=${HolidayRun.hasDrift} " +
+            "elf=${s.elf} elfFor=${s.elfFor.id} deer=${s.deer} shovel=${s.shovel} snowman=${s.snowman} lights=${s.lights} " +
+            "lightColors=${s.lightColors.id} confetti=${s.confetti} asked=${s.asked}; " +
+            "sidesLeft=${left(HolidayRun.sidesUntil.value)} elfLeft=${left(HolidayRun.elfUntil.value)} goingHome=${HolidayRun.goingHome.value} " +
+            "drift=${HolidayRun.hasDrift} " +
             "staged=${HolidayRun.staged.value ?: "none"} access=${stagedAccess?.let { "staged $it" } ?: (Access.OVERLAY in Setup.state.value.access)}"
     }
 }

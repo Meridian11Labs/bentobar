@@ -19,7 +19,8 @@ import java.util.concurrent.Executor
  * no part of it, read once, changed in memory at once and written on a background thread. What runs (when the snow
  * stops, where Thomas is) is not kept at all: that is `HolidayRun`'s, in memory.
  *
- * Everything starts off but the confetti, which waits for a midnight that comes once a year.
+ * Every effect starts off but the confetti, which waits for a midnight that comes once a year; Thomas's tricks start on,
+ * and act only while he visits. A file an older version wrote reads with the newer choices at their defaults.
  */
 object HolidayChoices {
     /** How much snow falls down the sides. [id] is what the file stores. */
@@ -55,11 +56,22 @@ object HolidayChoices {
         /** Thomas the elf visits. */
         val elf: Boolean = false,
         val elfFor: ElfFor = ElfFor.TEN,
+        /** Now and then a reindeer drops by and chases Thomas up a side. Acts only while he visits. */
+        val deer: Boolean = true,
+        /** Now and then Thomas shovels a stretch of the drift away. */
+        val shovel: Boolean = true,
+        /** Now and then Thomas builds a snowman on the taskbar. */
+        val snowman: Boolean = true,
         /** A strand of lights under the status bar. */
         val lights: Boolean = false,
         val lightColors: Lights = Lights.CLASSIC,
         /** Confetti from the item at midnight on New Year's Eve. */
         val confetti: Boolean = true,
+        /**
+         * Holiday cheer's own Allow was pressed and Android has not been found giving "Display over other apps" since: when
+         * it is, the main effects come on if none is (`HolidayRules.afterAllow`).
+         */
+        val asked: Boolean = false,
     )
 
     private const val FILE = "holiday.json"
@@ -107,9 +119,13 @@ object HolidayChoices {
             snowFor = SnowFor.entries.firstOrNull { it.id == id("snowFor") } ?: d.snowFor,
             elf = bool("elf", d.elf),
             elfFor = ElfFor.entries.firstOrNull { it.id == id("elfFor") } ?: d.elfFor,
+            deer = bool("deer", d.deer),
+            shovel = bool("shovel", d.shovel),
+            snowman = bool("snowman", d.snowman),
             lights = bool("lights", d.lights),
             lightColors = Lights.entries.firstOrNull { it.id == id("lightColors") } ?: d.lightColors,
             confetti = bool("confetti", d.confetti),
+            asked = bool("asked", d.asked),
         )
     }
 
@@ -150,9 +166,13 @@ object HolidayChoices {
                 put("snowFor", s.snowFor.id)
                 put("elf", s.elf)
                 put("elfFor", s.elfFor.id)
+                put("deer", s.deer)
+                put("shovel", s.shovel)
+                put("snowman", s.snowman)
                 put("lights", s.lights)
                 put("lightColors", s.lightColors.id)
                 put("confetti", s.confetti)
+                put("asked", s.asked)
             }.toString()
             target.parentFile?.mkdirs()
             part.writeText(text, Charsets.UTF_8)

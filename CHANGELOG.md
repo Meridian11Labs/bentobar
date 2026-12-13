@@ -1,5 +1,49 @@
 # Changelog
 
+## 2.5.0 (2026-12-12)
+
+- **Thomas's acts** (docs/design/2.5/acts.md): a reindeer that chases him up a side, shovelling the drift, a snowman
+  and Santa's sleigh, pure and unit-tested. `bar/VisitRules.kt`'s `Visit` owns the stage: one act at a time, only on
+  the ground away from the edges (the reindeer also while he waves from a side), the act clocks on his own time (so
+  nothing fires as the effects come back), the four acts' phase machines, `goHome` (Santa comes, and ends any act
+  kindly) and `stage`. The characters are `bar/ReindeerRules.kt`, `SleighRules.kt` (its swoop down one side, along the
+  band and up the other, its tallest point under the band's top) and `SnowmanRules.kt` (the build, and the melt over 20
+  minutes while drawn and Thomas is gone or no snow falls); `ElfRules` gains the acts' poses, and his `goHome` waits
+  for the sleigh; `SnowField.take` gives up the snow a shovel or a rolling ball takes. `HolidayLayer` steps one `Visit`
+  and a `Snowman` that outlives it, in the same five windows: their boxes (`HolidayGeometry.Reach`, `actor`, `rein`;
+  Thomas's grows to 36 board px a side and 70 up, for the shovel's scoop and the "!") count in `HolidayLayerRules.up`
+  and the frame rate (30 while anything moves, 2 for a standing snowman alone). `HolidayPaint` draws Thomas's new
+  poses, and the new `bar/ActsPaint.kt` the reindeer, the sleigh with Santa, his team and their reins, and the
+  snowman. Santa ends every visit that is seen (sent home, or the time up), and a pickup paused by hiding finishes when
+  the layer shows again; one nobody would see ends at once, as in 2.4. The Thomas line says "Going home" meanwhile
+  (`HolidayRun.goingHome`). The switches `deer`, `shovel` and `snowman` are the device's, in `holiday.json`, on by
+  default: under Thomas in the menu while he is on, and in the options always, with help.
+- **Play with Thomas** (docs/design/2.5/game.md): "To the sleigh", a puzzle game in a window of its own, opened from
+  Holiday cheer's menu and options in the season. `game/GameRules.kt` (the fixed-step rules, 30 steps a second, whole
+  numbers) and `game/Levels.kt` (eight levels as data) are pure (`GameRulesTest`, `GameLevelsTest`, `GameMapsTest`);
+  `game/GameActivity.kt` is the window (not exported, its own task and `taskAffinity`, `singleTask`, at least 640 x 520
+  dp), its session and keys (1 to 5, Space, F, R, Esc, taken in `dispatchKeyEvent`, listed in the system's shortcut
+  list), `GameScreen.kt` its controls and cards in `SettingsTheme` (the job bar in the form its room holds,
+  `JobBarRules`), `GamePaint.kt` the level on a canvas, with nothing made from one frame to the next. It pauses on
+  losing the focus; No animations drops its decorative snow and particles. `game/GameProgress.kt` keeps which levels
+  are finished, `{"done":[…]}` in `game.json` in the no-backup directory, and nothing else. No sound, no network, no
+  access.
+- **The access asked up front.** `HolidayItem.wantsNow` asks for `Access.OVERLAY` whenever it is missing in the season,
+  so the options (`holiday_ask`, Allow: `ItemType.explain`, `allow`, `onAllow`) and the menu lead with it.
+  `HolidayChoices.asked` remembers the item's own Allow; `HolidayRules.afterAllow` (in `Setup.refresh` with the item
+  in the layout, `HolidayItem.askAccess` and the layer's `decide`) switches snow down the sides and Thomas on once the
+  access is found given, if no effect is on, and clears it; the item leaving the layout clears it too, at once
+  (`Store.update`). `wantsOverlay` and
+  `confettiAsks` are gone. The library's + and a drop from the library select a new item whose type needs an access
+  Android has not given (`BarEdit.turnsToOptions`, any type), so the panel turns to its options, and a keyboard on
+  the + goes to the new row.
+- **Bar page.** A just-added or duplicated item stays selected in the frame before the collected layout has it: the
+  let-go asks `Store.config` at the moment it acts.
+- `./bento debug holiday stage deer|santa|shovel|snowman`, the layer's like `drift`, `nap` and `midnight`: each
+  switches Thomas on (`shovel` also snow down the sides and Settle, and fills the drift) and starts its act at the next
+  moment it may, Santa at once. `holiday-layer` says `visit=` and `snowman=` where it said `elf=`. `stage noaccess` no
+  longer switches the lights on, and bare `holiday` also prints the three tricks, `asked` and `goingHome`.
+
 ## 2.4.0 (2026-12-12)
 
 - **Holiday cheer** (`items/HolidayItem.kt`, type `holiday`, Tools, one per bar, offered 1 December to 6 January):

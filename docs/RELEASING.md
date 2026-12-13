@@ -251,6 +251,28 @@ learned the hard way" says why. Run it again on every new draft.
   effects; a full-screen app with a popup of its own on top hides them. On a display of 90 or 120 Hz `holiday-layer`
   names the refresh and the snow still moves at 30 frames a second (`dumpsys gfxinfo`).
   `holiday stage barsnow|sides|drift|elf|nap|lights|midnight|noaccess`, `holiday off`.
+- **Holiday cheer 2.5: Thomas's acts.** On a Googlebook with the taskbar shown and with it auto-hidden: the reindeer
+  chase (it comes from the far side, Thomas runs up the nearer side and slides down once it has trotted off; and while
+  he waves from a side, he clings until it goes), Santa's pickup (sent home from the menu, and a ten-minute visit
+  running out: the Thomas line says "Going home" meanwhile, and ticking him again then waits for the sleigh), shovelling
+  a deep drift, and the snowman, still standing after Thomas has gone and melting away over 20 minutes. The taskbar
+  coming or going mid-act carries everyone with it, a standing snowman too; nothing is drawn across the screen's middle
+  above the band, and touches still pass through. A pickup interrupted by a full-screen app or a panel finishes when
+  the effects come back (the line says "Going home" meanwhile). The sleigh shows no edge cut where it swoops into a
+  side's window, and looks right at 0.8 over light and dark apps. `holiday-layer` (`visit=`, `snowman=`): 30 frames a
+  second while anything moves, 2 with a standing snowman alone, and the last window gone with the melted snowman. The
+  frame cost of a release build during `holiday stage santa` (`dumpsys gfxinfo`).
+  `holiday stage deer|santa|shovel|snowman`.
+- **Holiday cheer 2.5: the ask.** On a fresh install (or with the access taken back): adding Holiday cheer from the
+  library's + and by a drop turns to its options, which start with the ask and Allow; the bar's menu leads with the
+  same; allowing it there switches on snow down the sides and Thomas, while allowing from Setup's row switches nothing
+  on. Mirror, Focus, Brightness and Notification icons added without their access turn to their options too.
+- **Play with Thomas.** Opens from the menu and from the item's options in a window of its own beside the settings
+  window, titled "To the sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons show
+  their names and keycaps, their names, or their counts alone as the bar's room holds them), in light and dark; pauses when it loses the focus and goes on only with Space or Go on;
+  levels 1 to 3 won with the mouse and with touch; the hand cursor over an elf that would take the job; the keys (1 to
+  5, Space, F, R) act once from the first press, also after a tap; the caption on the header's ground; the frame cost
+  while a round runs (`dumpsys gfxinfo`); the finished levels kept across a restart.
 
 ## What the tag does
 

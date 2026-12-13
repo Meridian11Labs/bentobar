@@ -9,10 +9,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * What Holiday cheer has running, in memory only: when the snow down the sides stops, when Thomas's visit ends, a press
- * of "Sweep the drift away", whether there is a drift, and a look a debug build staged. The choices are
- * [HolidayChoices]'; this follows them ([follow]: switching snow on starts its time, switching it off ends it), and the
- * effects' layer reads it and says when a time has run out ([sidesExpired], [elfLeft]).
+ * What Holiday cheer has running, in memory only: when the snow down the sides stops, when Thomas's visit ends, whether
+ * Santa is taking him home, a press of "Sweep the drift away", whether there is a drift, and a look a debug build staged.
+ * The choices are [HolidayChoices]'; this follows them ([follow]: switching snow on starts its time, switching it off
+ * ends it), and the effects' layer reads it and says when a time has run out ([sidesExpired], [elfLeft]).
  *
  * Times are [Now.elapsed]'s (they don't move with a change of the wall clock; a debug build's `now +…` moves them as it
  * moves everything else). A restart of the process starts nothing anew: [resume] ends what had a time.
@@ -28,6 +28,13 @@ object HolidayRun {
     private val elfAt = MutableStateFlow<Long?>(null)
     /** When Thomas's visit ends ([Now.elapsed]); null: he isn't visiting, or he stays until he is sent home. */
     val elfUntil: StateFlow<Long?> get() = elfAt
+
+    private val sleigh = MutableStateFlow(false)
+    /**
+     * Santa is on his way to take Thomas home (the layer says so through [going]): the menu's Thomas line says "Going
+     * home" until the sleigh has gone.
+     */
+    val goingHome: StateFlow<Boolean> get() = sleigh
 
     private val sweeps = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** "Sweep the drift away" was pressed. Nobody listening, it is gone: nothing waits for a layer that comes later. */
@@ -48,6 +55,9 @@ object HolidayRun {
 
     /** The layer: Thomas's visit has ended and he has walked off a side. He goes off, and is written so. */
     fun elfLeft() = HolidayChoices.update { it.copy(elf = false) }
+
+    /** The layer: Santa's sleigh is on its way for Thomas ([on]), or has gone. */
+    fun going(on: Boolean) { sleigh.value = on }
 
     /** The menu's "Sweep the drift away". */
     fun sweepDrift() { sweeps.tryEmit(Unit) }

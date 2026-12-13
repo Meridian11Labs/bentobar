@@ -103,18 +103,17 @@ object HolidayRules {
             (t.monthValue == 1 && t.dayOfMonth == 1 && t.hour == 0 && t.minute < after)
 
     /**
-     * Confetti asks for "Display over other apps" only from 26 December to 1 January: before that its midnight is days
-     * away, and a user who keeps the defaults is asked for nothing in the weeks to Christmas. It bursts whenever the
-     * access is given, asked or not.
+     * The choices once "Display over other apps" has been asked of Android again ([granted]: it is given). After a press of
+     * Holiday cheer's own Allow ([HolidayChoices.State.asked]) with every effect off (snow in the bar, down the sides,
+     * Thomas and the lights; the confetti, on by default, doesn't count), Snow down the sides and Thomas come on, so that
+     * something shows; with one on already the press is only spent. Not given, or given with no such press (Setup's own
+     * row, Android's settings): nothing changes. Applied wherever the access is read again, so it happens once.
      */
-    fun confettiAsks(t: LocalDateTime): Boolean = (t.monthValue == 12 && t.dayOfMonth >= 26) || (t.monthValue == 1 && t.dayOfMonth == 1)
-
-    /**
-     * The choices [c] ask for "Display over other apps" at [t]: snow down the sides, Thomas or the lights, on any date, or
-     * the confetti while [confettiAsks]. Snow in the bar is the strip's own. The menu's access line and the item's ask
-     * go by it.
-     */
-    fun wantsOverlay(c: HolidayChoices.State, t: LocalDateTime): Boolean = c.sides || c.elf || c.lights || (c.confetti && confettiAsks(t))
+    fun afterAllow(s: HolidayChoices.State, granted: Boolean): HolidayChoices.State = when {
+        !granted || !s.asked -> s
+        s.barSnow || s.sides || s.elf || s.lights -> s.copy(asked = false)
+        else -> s.copy(sides = true, elf = true, asked = false)
+    }
 
     /** The minutes from [now] to [until] (both elapsed time), rounded up, as the menu says them; null with no end or none left. */
     fun minutesLeft(until: Long?, now: Long): Int? = until?.takeIf { it > now }?.let { up(it - now, MINUTE) }

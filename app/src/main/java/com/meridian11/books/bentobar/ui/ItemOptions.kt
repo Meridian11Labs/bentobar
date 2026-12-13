@@ -238,12 +238,13 @@ private fun Needs(item: ItemConfig, type: ItemType) {
             BentoButton(stringResource(R.string.media_access_allow), { MediaAccess.openSettings(context) }, kind = ButtonKind.WARN)
         }
     }
-    // The newer items' accesses: one line each that Android has not given and the item wants now, with the button that leads to it.
+    // The newer items' accesses: one line each that Android has not given and the item wants now, with the button that leads to
+    // it, in the type's words (Accesses' unless it has its own); the type hears of the press before Android is asked.
     for (access in type.needs.distinct()) if (access !in setup.access && type.wantsNow(item, access)) {
         val sideGuarded = access == Access.NOTICES && setup.sideloaded
-        val text = stringResource(Accesses.explain(access)) + if (sideGuarded) "\n" + stringResource(R.string.media_access_restricted) else ""
+        val text = stringResource(type.explain(access)) + if (sideGuarded) "\n" + stringResource(R.string.media_access_restricted) else ""
         NoticeLine(text, Modifier.padding(bottom = Space.s).testTag("needs-${access.name.lowercase()}"), stacked = true) {
-            BentoButton(stringResource(Accesses.allow(access)), { Accesses.open(context, access) }, kind = ButtonKind.WARN)
+            BentoButton(stringResource(type.allow(access)), { type.onAllow(access); Accesses.open(context, access) }, kind = ButtonKind.WARN)
         }
     }
 }

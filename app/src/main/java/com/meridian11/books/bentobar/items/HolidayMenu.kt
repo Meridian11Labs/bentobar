@@ -1,5 +1,6 @@
 package com.meridian11.books.bentobar.items
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -15,6 +16,8 @@ import com.meridian11.books.bentobar.data.HolidayChoices.ElfFor
 import com.meridian11.books.bentobar.data.HolidayChoices.Lights
 import com.meridian11.books.bentobar.data.HolidayChoices.SnowFor
 import com.meridian11.books.bentobar.data.Store
+import com.meridian11.books.bentobar.game.GameActivity
+import com.meridian11.books.bentobar.ui.BentoButton
 import com.meridian11.books.bentobar.ui.ChoiceLabel
 import com.meridian11.books.bentobar.ui.ChoiceRow
 import com.meridian11.books.bentobar.ui.MenuCard
@@ -23,18 +26,24 @@ import com.meridian11.books.bentobar.ui.MenuNote
 import com.meridian11.books.bentobar.ui.MenuSegment
 import com.meridian11.books.bentobar.ui.Motion
 import com.meridian11.books.bentobar.ui.OptionHelp
+import com.meridian11.books.bentobar.ui.Space
 import com.meridian11.books.bentobar.ui.SwitchRow
 import com.meridian11.books.bentobar.ui.rememberTick
 import com.meridian11.books.bentobar.util.Sym
 
-/** The lines under "Snow down the sides" stand in by this much: they belong to it. */
+/** The lines under "Snow down the sides" and under Thomas stand in by this much: they belong to it, or to him. */
 private val UNDER = 28.dp
+
+/** Thomas's tricks stand in under "Thomas visits for" in the options by this much: they are his. */
+private val TRICKS = 18.dp
 
 /**
  * Holiday cheer's popup: the countdown in its head, then each effect as a line with a tick while it is on. Snow down the
- * sides has its time left, how much, settling and (while there is a drift) a sweep under it; Thomas his time left.
- * Without "Display over other apps" while an effect that needs it is on, the way to give it comes first; with No
- * animations or while presenting the effects are paused, their lines dimmed, and a note says why.
+ * sides has its time left, how much, settling and (while there is a drift) a sweep under it; Thomas his time left (or
+ * "Going home" while Santa comes for him) and, while he is on, his three tricks under him. Without "Display over other
+ * apps" the ask and its Allow come first, whatever is on, in the device's colors; with No animations or while presenting
+ * the effects are paused, their lines dimmed, and a note says why. Play with Thomas is the last line before the note, all
+ * season: it closes the menu and opens the game's window (`GameActivity`).
  */
 @Composable
 internal fun HolidayMenu(host: MenuHost) {
@@ -42,6 +51,7 @@ internal fun HolidayMenu(host: MenuHost) {
     val s by HolidayChoices.state.collectAsState()
     val sidesUntil by HolidayRun.sidesUntil.collectAsState()
     val elfUntil by HolidayRun.elfUntil.collectAsState()
+    val goingHome by HolidayRun.goingHome.collectAsState()
     val config by Store.config.collectAsState()
     val context = LocalContext.current
     val allowed = HolidayItem.allowed()
@@ -56,10 +66,11 @@ internal fun HolidayMenu(host: MenuHost) {
     val on = paused == null
     fun choose(change: (HolidayChoices.State) -> HolidayChoices.State) = HolidayChoices.update(change)
     MenuCard(Sym.AC_UNIT, stringResource(R.string.item_holiday_title), HolidayText.head(t)) {
-        if (!allowed && HolidayRules.wantsOverlay(s, t)) {
-            MenuNote(stringResource(Accesses.explain(Access.OVERLAY)))
-            MenuEntry(Sym.TOGGLE_ON, stringResource(Accesses.allow(Access.OVERLAY))) {
+        if (!allowed && HolidayItem.asks(Access.OVERLAY)) {
+            MenuNote(stringResource(HolidayItem.explain(Access.OVERLAY)))
+            MenuEntry(Sym.TOGGLE_ON, stringResource(HolidayItem.allow(Access.OVERLAY))) {
                 host.close()
+                HolidayItem.onAllow(Access.OVERLAY)
                 Accesses.open(Env.app, Access.OVERLAY)
             }
         }
@@ -82,6 +93,7 @@ internal fun HolidayMenu(host: MenuHost) {
             }
         }
         val visit = when {
+            goingHome -> stringResource(R.string.holiday_elf_going)
             !s.elf -> null
             elfUntil == null -> stringResource(R.string.holiday_elf_no_end)
             else -> HolidayRules.minutesLeft(elfUntil, now)?.let { stringResource(R.string.holiday_elf_left, it) }
@@ -89,12 +101,28 @@ internal fun HolidayMenu(host: MenuHost) {
         MenuEntry(Sym.SELF_IMPROVEMENT, stringResource(R.string.holiday_elf), detail = visit, enabled = on, checked = s.elf) {
             choose { it.copy(elf = !it.elf) }
         }
+        if (s.elf) {
+            MenuEntry(Sym.AVG_PACE, stringResource(R.string.holiday_deer), modifier = Modifier.padding(start = UNDER), enabled = on, checked = s.deer) {
+                choose { it.copy(deer = !it.deer) }
+            }
+            MenuEntry(Sym.HANDYMAN, stringResource(R.string.holiday_shovel), modifier = Modifier.padding(start = UNDER), enabled = on, checked = s.shovel) {
+                choose { it.copy(shovel = !it.shovel) }
+            }
+            MenuEntry(Sym.SEVERE_COLD, stringResource(R.string.holiday_snowman), modifier = Modifier.padding(start = UNDER), enabled = on, checked = s.snowman) {
+                choose { it.copy(snowman = !it.snowman) }
+            }
+        }
         MenuEntry(Sym.EMOJI_OBJECTS, stringResource(R.string.holiday_lights), enabled = on, checked = s.lights) {
             choose { it.copy(lights = !it.lights) }
         }
         MenuEntry(Sym.AUTO_AWESOME, stringResource(R.string.holiday_confetti), detail = stringResource(R.string.holiday_confetti_detail),
             enabled = on, checked = s.confetti) {
             choose { it.copy(confetti = !it.confetti) }
+        }
+        // The game, all season, whatever is on or paused: it is a window of its own, not an effect.
+        if (HolidayItem.offered(HolidayItem.clock())) MenuEntry(Sym.SPORTS_ESPORTS, stringResource(R.string.holiday_play)) {
+            host.close()
+            GameActivity.open(context)
         }
         MenuNote(stringResource(R.string.holiday_note, HolidayText.lastDay(t)))
     }
@@ -108,8 +136,9 @@ private fun amounts() = listOf(
 )
 
 /**
- * The same choices in the item's options, on the window's own rows, after Show as. The line for a missing "Display over
- * other apps" is the options' own, above ([HolidayItem.wantsNow] says when).
+ * The same choices in the item's options, on the window's own rows, after Show as; Thomas's three tricks always, under
+ * "Thomas visits for", each with a line of help. The line for a missing "Display over other apps" is the options' own,
+ * above, in Holiday cheer's words ([HolidayItem.wantsNow] says when, [HolidayItem.explain] what).
  */
 @Composable
 internal fun HolidayOptions() {
@@ -130,6 +159,11 @@ internal fun HolidayOptions() {
         ElfFor.TEN to stringResource(R.string.holiday_elf_for_10m),
         ElfFor.ALWAYS to stringResource(R.string.holiday_elf_for_always),
     ), s.elfFor) { f -> choose { it.copy(elfFor = f) } }
+    Column(Modifier.padding(start = TRICKS)) {
+        SwitchRow(stringResource(R.string.holiday_deer), s.deer, help = stringResource(R.string.holiday_deer_help)) { on -> choose { it.copy(deer = on) } }
+        SwitchRow(stringResource(R.string.holiday_shovel), s.shovel, help = stringResource(R.string.holiday_shovel_help)) { on -> choose { it.copy(shovel = on) } }
+        SwitchRow(stringResource(R.string.holiday_snowman), s.snowman, help = stringResource(R.string.holiday_snowman_help)) { on -> choose { it.copy(snowman = on) } }
+    }
     SwitchRow(stringResource(R.string.holiday_lights), s.lights) { on -> choose { it.copy(lights = on) } }
     ChoiceRow(stringResource(R.string.holiday_light_colors), listOf(
         Lights.CLASSIC to stringResource(R.string.holiday_lights_classic),
@@ -137,5 +171,9 @@ internal fun HolidayOptions() {
         Lights.MINT to stringResource(R.string.holiday_lights_mint),
     ), s.lightColors) { c -> choose { it.copy(lightColors = c) } }
     SwitchRow(stringResource(R.string.holiday_confetti), s.confetti) { on -> choose { it.copy(confetti = on) } }
+    if (HolidayItem.offered(HolidayItem.clock())) {
+        val context = LocalContext.current
+        BentoButton(stringResource(R.string.holiday_play), { GameActivity.open(context) }, Modifier.padding(vertical = Space.s), icon = Sym.SPORTS_ESPORTS)
+    }
     OptionHelp(stringResource(R.string.holiday_options_note, HolidayText.lastDay(t)))
 }

@@ -69,9 +69,10 @@ class Puff internal constructor(x: Float, y: Float, internal var vx: Float, inte
  * over the last 36 px before a side window's inner edge and die there. Those that reach the ground pile up in [drift]
  * while it snows and Settle is on. Once the snow stops it melts slowly, a full drift in twenty minutes as the board has
  * it; with Settle off it goes in about twenty seconds (0.9 px a second at 1.5 px per dp). It falls away in [puffs] when
- * the ground moves ([ground]), and [sweep] clears it from left to right.
+ * the ground moves ([ground]), and [sweep] clears it from left to right. Thomas's acts see it as a [Drift]: the reindeer
+ * paws it, the shovel and a rolling snowball take it up.
  */
-class SnowField(val width: Float, val height: Float, val side: Float, val density: Float, val random: Random) {
+class SnowField(val width: Float, val height: Float, val side: Float, val density: Float, val random: Random) : Drift {
     /** How much snow: flakes a second, and the most in flight. */
     enum class Amount(val rate: Float, val cap: Int) { LIGHT(12f, 50), STEADY(32f, 130), HEAVY(80f, 300) }
 
@@ -155,6 +156,24 @@ class SnowField(val width: Float, val height: Float, val side: Float, val densit
         front = 0f
     }
 
+    /** How deep the drift is at [x]: its column's height, the nearest column's off the screen. */
+    override fun depth(x: Float): Float = drift[column(x)]
+
+    /** Each column whose middle (i * 4 + 2) is between [from] and [to] (either way round; the far end left out) keeps [keep]. */
+    override fun take(from: Float, to: Float, keep: Float): Float {
+        val lo = min(from, to)
+        val hi = max(from, to)
+        val first = max(0, ceil((lo - COLUMN / 2) / COLUMN).toInt())
+        val end = min(drift.size, ceil((hi - COLUMN / 2) / COLUMN).toInt())
+        var took = 0f
+        for (i in first until end) {
+            val left = drift[i] * keep
+            took += drift[i] - left
+            drift[i] = left
+        }
+        return took
+    }
+
     /** Debug builds' staged look (`holiday stage drift`): the whole drift at once, every column as tall as it may be. */
     internal fun fill() {
         for (i in drift.indices) drift[i] = most[i]
@@ -233,17 +252,7 @@ class SnowField(val width: Float, val height: Float, val side: Float, val densit
             front = if (next >= width) -1f else next
         }
 
-        var alive = 0
-        for (i in blown.indices) {
-            val p = blown[i]
-            p.life -= dt * 1.6f
-            if (p.life <= 0f) continue
-            p.vy += 160f * k * dt
-            p.x += p.vx * dt
-            p.y += p.vy * dt
-            blown[alive++] = p
-        }
-        while (blown.size > alive) blown.removeAt(blown.size - 1)
+        fall(blown, dt, k)
 
         var any = false
         for (h in drift) if (h > SHOWS) {
@@ -368,6 +377,21 @@ class BarSnow(val width: Float, val height: Float, val density: Float, private v
 }
 
 private const val TURN = (2 * PI).toFloat()
+
+/** Puffs fall at 160 px a second² (the board's, times [k]) and fade over about 0.6 s; the faded are let go. */
+internal fun fall(puffs: ArrayList<Puff>, dt: Float, k: Float) {
+    var alive = 0
+    for (i in puffs.indices) {
+        val p = puffs[i]
+        p.life -= dt * 1.6f
+        if (p.life <= 0f) continue
+        p.vy += 160f * k * dt
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        puffs[alive++] = p
+    }
+    while (puffs.size > alive) puffs.removeAt(puffs.size - 1)
+}
 
 /** The longest slice the effects are moved by at once, in seconds: a flake moves a few px at most. */
 internal const val SLICE = 0.05f

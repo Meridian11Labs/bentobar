@@ -5,12 +5,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Thomas's round (docs/design/2.4/holiday.md, "The pure rules"): in from the left, up the right side, a wave, down,
- * across, up the left side, a nap a fifth of the way in, and round again; off the nearer side when his visit ends; down
- * or up to a ground that moves. Lengths and speeds are the board's, drawn for 1.5 px per dp, times density / 1.5.
+ * across, up the left side, a nap a fifth of the way in, and round again; down from a side and ready for Santa when his
+ * visit ends; down or up to a ground that moves. Lengths and speeds are the board's, drawn for 1.5 px per dp, times
+ * density / 1.5.
  */
 class ElfRulesTest {
     private val width = 2560f
@@ -99,46 +103,119 @@ class ElfRulesTest {
         assertEquals(1, e.facing)
     }
 
-    @Test fun goHomeWalksOffTheNearerSide() {
+    /**
+     * Sent home, he gets ready for Santa's sleigh (2.5): down from a side first, and then he waits where he is. Where he
+     * goes and when he is gone is the visit's ([Visit]): a bare Elf never leaves by himself.
+     */
+    @Test fun goHomeComesDownAndWaits() {
+        // On the ground: ready at once, and he stays where he is.
+        val walking = elf()
+        walking.run(3f)
+        val x = walking.x
+        walking.goHome()
+        walking.step(frame)
+        assertTrue(walking.ready)
+        assertEquals(Pose.STAND, walking.pose)
+        walking.run(30f)
+        assertEquals(x, walking.x, 0f)
+        assertFalse(walking.gone)
+
+        // Up the right side: down at 150 px a second first, facing his side.
         val k = 1f
-        // Near the left edge: off to the left.
-        val left = elf()
-        left.run(3f)
-        assertTrue(left.x < width / 2)
-        left.goHome()
-        val tookLeft = left.runUntil(60f) { it.gone }
-        assertTrue(tookLeft <= (width / 2 + 30f * k) / (60f * k))
-        assertTrue(left.x < 0f)
+        val up = elf()
+        up.runUntil { it.pose == Pose.CLIMB }
+        up.run(3f)
+        assertTrue(up.lift > 0f)
+        up.goHome()
+        up.step(frame)
+        assertEquals(Pose.SLIDE, up.pose)
+        assertEquals(1, up.facing)
+        assertFalse(up.ready)
+        val down = up.runUntil(30f) { it.ready }
+        assertEquals(up.lift, 0f)
+        assertEquals(84f * k / (150f * k), down, 2f * frame)
+        up.run(10f)
+        assertEquals(Pose.STAND, up.pose)
+        assertEquals(width - 13f, up.x, 0.01f)
+        assertFalse(up.gone)
+        assertFalse(up.napping)
 
-        // Up the right side: down first, then off to the right.
-        val right = elf()
-        right.runUntil { it.pose == Pose.CLIMB }
-        right.run(3f)
-        assertTrue(right.lift > 0f)
-        right.goHome()
-        right.step(frame)
-        assertEquals(Pose.SLIDE, right.pose)
-        val tookRight = right.runUntil(60f) { it.gone }
-        assertTrue(tookRight <= right.climbH / (150f * k) + (width / 2 + 30f * k) / (60f * k))
-        assertTrue(right.x > width)
-
-        // Gone is gone: steps move him no more.
-        val x = right.x
-        right.run(1f)
-        assertTrue(right.gone)
-        assertEquals(x, right.x)
-        assertFalse(right.napping)
+        // Sent home twice is once.
+        up.goHome()
+        assertTrue(up.ready)
     }
 
-    @Test fun goHomeFromANapWakesHimAndWalksOff() {
+    @Test fun goHomeFromANapStandsUpForHalfASecond() {
         val e = elf()
         e.runUntil { it.pose == Pose.NAP }
         e.goHome()
-        e.step(frame)
-        assertEquals(Pose.WALK, e.pose)
-        assertEquals(-1, e.facing) // the nap spot is a fifth in: the left is nearer
-        e.runUntil(60f) { it.gone }
-        assertTrue(e.x < 0f)
+        val stood = e.runUntil(5f) { it.ready }
+        assertEquals(0.5f, stood, 2f * frame)
+        assertEquals(Pose.STAND, e.pose)
+        assertFalse(e.napping)
+        assertEquals(0.2f * width, e.x, 0.01f)
+    }
+
+    /** The shovel's scoop (acts.md, "Pose keyframes"): his front arm, the handle and his lean, eased between them. */
+    @Test fun shovelKeyframes() {
+        val s = elf().shovel
+        val keys = listOf(
+            floatArrayOf(0f, 1.0f, 0.9f, 0.1f),
+            floatArrayOf(0.35f, 1.1f, 0.95f, 0.12f),
+            floatArrayOf(0.55f, 1.6f, 1.35f, 0.06f),
+            floatArrayOf(0.8f, 2.9f, 3.55f, 0f),
+            floatArrayOf(1f, 1.0f, 0.9f, 0.1f),
+        )
+        for (key in keys) {
+            s.pose(key[0])
+            assertEquals(key[0], s.at, 0f)
+            assertEquals(key[1], s.front, 1e-5f)
+            assertEquals(key[2], s.handle, 1e-5f)
+            assertEquals(key[3], s.lean, 1e-5f)
+            // The hand at the front arm's end; the blade's tip 19 px on along the handle, the grip 8 back.
+            assertEquals(3.2f + 9f * sin(key[1]), s.handX, 1e-4f)
+            assertEquals(-19.5f + 9f * cos(key[1]), s.handY, 1e-4f)
+            assertEquals(s.handX + 19f * sin(key[2]), s.bladeX, 1e-4f)
+            assertEquals(s.handY + 19f * cos(key[2]), s.bladeY, 1e-4f)
+            assertEquals(s.handX - 8f * sin(key[2]), s.gripX, 1e-4f)
+            assertEquals(s.handY - 8f * cos(key[2]), s.gripY, 1e-4f)
+        }
+        // Half way from one key to the next is half way between them: the ease is symmetric.
+        s.pose(0.175f)
+        assertEquals(1.05f, s.front, 1e-5f)
+        s.pose(0.675f)
+        assertEquals(2.25f, s.front, 1e-5f)
+        // While he pushes, the blade's tip skims the ground some 20 to 26 px ahead of his feet.
+        s.pose(0f)
+        assertTrue(s.bladeX in 20f..27f)
+        assertTrue(abs(s.bladeY) < 4f)
+    }
+
+    /** The "!" over his head when a reindeer comes: it pops in to 1.25 at 0.16 s and settles at 1 by 0.3 s. */
+    @Test fun bubblePopsIn() {
+        val v = Visit(1280f, 528f, 217.6f, 1.5f, kotlin.random.Random(1)).apply { ground(476f) }
+        repeat(300) { v.step(frame) }
+        v.stage(Act.DEER)
+        val e = v.elf
+        var most = 0f
+        var at = -1f
+        while (e.pose != Pose.RUN) {
+            v.step(frame)
+            if (e.bubble >= 0f) {
+                if (e.bubbleScale > most) {
+                    most = e.bubbleScale
+                    at = e.bubble
+                }
+                if (e.bubble >= 0.3f) assertEquals(1f, e.bubbleScale, 1e-5f)
+                // The startle: up to 3.5 px over 0.3 s, then still.
+                assertTrue(e.startle in 0f..3.5f)
+                if (e.bubble >= 0.3f) assertEquals(0f, e.startle, 1e-4f)
+            }
+        }
+        assertEquals(1.25f, most, 0.06f)
+        assertEquals(0.16f, at, frame)
+        assertEquals(-1f, e.bubble)
+        assertEquals(0f, e.bubbleScale, 0f)
     }
 
     @Test fun groundMovesHeDropsToIt() {

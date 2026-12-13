@@ -51,6 +51,7 @@ class HolidayItemTest {
         dir.deleteRecursively()
         HolidayChoices.init(File(dir, "empty"))
         HolidayRun.follow(State(), State(), now = 0L)
+        HolidayRun.going(false)
     }
 
     @Test fun removalEndsEffects() {
@@ -71,6 +72,65 @@ class HolidayItemTest {
         assertNull(HolidayRun.elfUntil.value)
         HolidayChoices.init(dir)
         assertEquals("written, so a restart doesn't bring them back", s, choices())
+    }
+
+    /** Removed from the bar, a press of its Allow that Android hasn't answered yet is forgotten too. */
+    @Test fun leavingLayoutClearsAsked() {
+        HolidayItem.onAllow(Access.OVERLAY)
+        assertTrue("its own Allow is remembered", choices().asked)
+        HolidayItem.settle(Settle.LEFT_LAYOUT)
+        assertFalse(choices().asked)
+        HolidayChoices.init(dir)
+        assertFalse("and written so", choices().asked)
+    }
+
+    /**
+     * Holiday cheer asks for "Display over other apps" whenever Android hasn't given it, in the season: with every effect
+     * off as a new item has them, not only once one is on. Out of the season it asks nothing.
+     */
+    @Test fun wantsOverlayWheneverMissing() {
+        assertEquals("a new item's choices", State(), choices())
+        assertTrue(HolidayItem.asks(Access.OVERLAY))
+        HolidayChoices.update { it.copy(confetti = false) }
+        assertTrue("nothing on at all", HolidayItem.asks(Access.OVERLAY))
+        HolidayItem.clock = { wall("2027-01-06T23:59") }
+        assertTrue(HolidayItem.asks(Access.OVERLAY))
+        HolidayItem.clock = { wall("2027-03-01T12:00") }
+        assertFalse("out of the season", HolidayItem.asks(Access.OVERLAY))
+        HolidayItem.clock = { wall("2026-12-01T00:00") }
+        assertTrue(HolidayItem.asks(Access.OVERLAY))
+        // The options' line and the menu's say it in Holiday cheer's own words, with a plain Allow.
+        assertEquals(com.meridian11.books.bentobar.R.string.holiday_ask, HolidayItem.explain(Access.OVERLAY))
+        assertEquals(com.meridian11.books.bentobar.R.string.common_allow, HolidayItem.allow(Access.OVERLAY))
+    }
+
+    /**
+     * The access found given (Android asked again, as the item's sample and its menu do) after its own Allow was pressed
+     * and with every effect off: Snow down the sides and Thomas come on, once. Given without that press: nothing.
+     */
+    @Test fun theAccessFoundGivenAfterItsAllowSwitchesSidesAndThomasOn() {
+        var given = false
+        val before = HolidayItem.granted
+        HolidayItem.granted = { given }
+        try {
+            HolidayItem.askAccess()
+            assertEquals("not given: nothing", State(), choices())
+            given = true
+            HolidayItem.askAccess()
+            assertEquals("given with no press of its Allow: nothing", State(), choices())
+            given = false
+            HolidayItem.askAccess()
+            HolidayItem.onAllow(Access.OVERLAY)
+            HolidayItem.askAccess()
+            assertEquals("pressed, not given yet", State(asked = true), choices())
+            given = true
+            HolidayItem.askAccess()
+            assertEquals(State(sides = true, elf = true), choices())
+            assertNotNull("their times start as a switch's would", HolidayRun.sidesUntil.value)
+        } finally {
+            HolidayItem.granted = before
+            com.meridian11.books.bentobar.ui.Setup.state.value = com.meridian11.books.bentobar.ui.SetupState()
+        }
     }
 
     @Test fun theBarHidingAndTheServiceEndingEndNothing() {
@@ -162,6 +222,15 @@ class HolidayItemTest {
         HolidayRun.resume()
         assertTrue(choices().sides)
         assertTrue(choices().elf)
+    }
+
+    /** The layer says while Santa is on his way for Thomas; the menu's Thomas line reads it. */
+    @Test fun goingHomeIsWhatTheLayerSays() {
+        assertFalse(HolidayRun.goingHome.value)
+        HolidayRun.going(true)
+        assertTrue(HolidayRun.goingHome.value)
+        HolidayRun.going(false)
+        assertFalse(HolidayRun.goingHome.value)
     }
 
     @Test fun sweepIsSaidToWhoeverListens() {
