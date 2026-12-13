@@ -134,6 +134,31 @@ class SnowmanRulesTest {
         }
     }
 
+    /**
+     * A phone-shaped screen, 400 dp at 2.625 px a dp with tall sides: the spot 11% in from Thomas's nearer side, and he
+     * and every ball stay inside the width, clear of its edges, the whole time.
+     */
+    @Test fun spotOnPhoneShapedScreen() {
+        val density = 2.625f
+        val k = density / 1.5f
+        val w = 400f * density
+        val climb = 2100f
+        for (right in listOf(false, true)) {
+            val v = Visit(w, climb, side(w, density), density, Fixed(0.99f)).apply { ground(climb - 52f * k) }
+            if (right) v.runUntil { it.elf.x > 0.67f * w } else v.runUntil { it.elf.x > 0.25f * w }
+            v.stage(Act.SNOWMAN)
+            v.step(frame)
+            val sm = v.snowman!!
+            assertEquals(if (right) w - 0.11f * w else 0.11f * w, sm.x, 0.01f)
+            v.runUntil(60f, each = {
+                assertTrue(it.elf.x >= 13f * k && it.elf.x <= w - 13f * k)
+                if (sm.ballOut) assertTrue(sm.ballX - sm.ballR * k >= 0f && sm.ballX + sm.ballR * k <= w)
+            }) { it.act == null }
+            assertTrue(sm.standing)
+            assertTrue(sm.x - sm.base.rx * k >= 0f && sm.x + sm.base.rx * k <= w)
+        }
+    }
+
     @Test fun meltsOver1200sOnlyWhileMelting() {
         val sm = built()
         assertTrue(sm.standing)

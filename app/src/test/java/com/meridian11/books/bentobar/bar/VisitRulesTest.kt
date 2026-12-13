@@ -585,6 +585,66 @@ class VisitRulesTest {
         assertEquals(ground, v.elf.y, 0f)
     }
 
+    /**
+     * The taskbar hides, or comes back, while he shovels: the drift he shovels falls away with the ground, so the act ends
+     * there and then, the shovel back in his pocket and the next one 240 s off; he goes down (or up) with the one eased
+     * ground. A move of less than half a pixel is no move.
+     */
+    @Test fun groundMovesMidShovel() {
+        for (to in listOf(ground + 52f, ground - 52f)) {
+            val v = visit().apply { drift = deepDrift() }
+            v.runUntil { it.elf.x > 300f }
+            v.stage(Act.SHOVEL)
+            v.runUntil(30f) { it.phase == Phase.SCOOP }
+            assertEquals(1f, v.elf.shovel.show)
+            v.ground(ground + 0.4f)
+            assertEquals("$to: the same ground", Act.SHOVEL, v.act)
+            v.ground(to)
+            assertNull("$to", v.act)
+            assertNull(v.phase)
+            assertEquals(0f, v.elf.shovel.show)
+            assertEquals(v.elf.t + 240f, v.shovelDue, 0.01f)
+            v.runUntil(2f, each = {
+                assertEquals(0f, it.elf.shovel.show)
+                assertTrue(it.act != Act.SHOVEL)
+                if (it.elf.lift == 0f) assertEquals(it.elf.groundY, it.elf.y, 0f)
+            }) { it.elf.groundY == to }
+            assertEquals(to, v.elf.y, 0f)
+        }
+    }
+
+    /**
+     * The taskbar hides while he rolls the snowman's first ball, and comes back while he rolls the second: each ball
+     * rolls on the one eased ground under his feet the whole time, never in mid-air, and on the new ground once it has
+     * settled; the snowman stands on the ground as it is when it is done.
+     */
+    @Test fun groundMovesMidRoll() {
+        val v = visit()
+        v.runUntil { it.elf.x > 300f }
+        v.stage(Act.SNOWMAN)
+        v.runUntil(30f) { it.phase == Phase.ROLL1 && it.snowman!!.ballR >= 5f }
+        val sm = v.snowman!!
+        val low = ground + 52f
+        for ((phase, to) in listOf(Phase.ROLL1 to low, Phase.ROLL2 to ground)) {
+            if (phase == Phase.ROLL2) v.runUntil(30f) { it.phase == Phase.ROLL2 && sm.ballR >= 5f }
+            v.ground(to)
+            val onGround = { it: Visit ->
+                assertTrue(sm.ballOut)
+                // The ball's foot is where its middle is less its radius (1 px a board px here, at 1.5 px a dp).
+                assertEquals("$phase", it.elf.groundY, sm.ballY + sm.ballR, 0.01f)
+                if (it.elf.lift == 0f) assertEquals(it.elf.groundY, it.elf.y, 0f)
+            }
+            v.runUntil(2f, each = onGround) { it.elf.groundY == to }
+            assertEquals(phase, v.phase)
+            assertEquals(to, sm.ballY + sm.ballR, 0.01f)
+            v.run(1f, onGround)
+            assertEquals(phase, v.phase)
+        }
+        v.runUntil(60f) { it.act == null }
+        assertTrue(sm.standing)
+        assertEquals(ground, sm.footY, 0f)
+    }
+
     @Test fun pickupTakes6To9sAt1280() {
         // From the ground, wherever he walks: 6 to 9 s from the call to the sleigh gone.
         for (at in listOf(100f, 400f, 640f, 900f, 1200f)) {

@@ -2,9 +2,12 @@ package com.meridian11.books.bentobar.bar
 
 import com.meridian11.books.bentobar.bar.Reindeer.Mode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.random.Random
 
 /**
  * The reindeer that drops by (docs/design/2.5/acts.md, "1 · Reindeer drops by"): in from outside the far edge, held
@@ -110,6 +113,89 @@ class ReindeerRulesTest {
         // Up out of reach, it goes on to the foot of his side.
         while (d.mode == Mode.COME) d.advance(frame, thomas, false, ground)
         assertEquals(30f, d.x, 0f)
+    }
+
+    /** Every float it gives is [value]: 0.99 puts the act clocks late, so only the staged chase comes. */
+    private class Fixed(private val value: Float) : Random() {
+        override fun nextBits(bitCount: Int) = 0
+        override fun nextFloat() = value
+    }
+
+    /**
+     * A narrow screen (600 px at 1.5 px a dp: 400 dp) and a phone-shaped one (400 dp at 2.625 px a dp, its sides tall):
+     * the chase stays inside the width. It comes in from 50 px outside the far edge and is gone 50 px past the edge it
+     * leaves by, its nose stops 6 px from the edge it heads for, and Thomas runs and climbs between the sides' feet and
+     * below the top. Santa sent mid-chase turns it back to its nearer edge, inside the width too.
+     */
+    @Test fun narrowScreenChaseStaysInside() {
+        for ((density, climbH) in listOf(1.5f to 528f, 2.625f to 2100f)) {
+            val k = density / 1.5f
+            val w = 400f * density
+            val ground = climbH - 52f * k
+            for (santa in listOf(false, true)) {
+                val what = "$w px at $density${if (santa) ", Santa mid-chase" else ""}"
+                val v = Visit(w, climbH, min(w * 0.17f, 300f * density), density, Fixed(0.99f)).apply {
+                    tricks = Tricks(shovel = false, snowman = false)
+                    ground(ground)
+                }
+                v.step(frame)
+                v.stage(Act.DEER)
+                var t = 0f
+                while (v.act != Act.DEER) {
+                    v.step(frame)
+                    t += frame
+                    assertTrue("$what: no chase", t < 60f)
+                }
+                val deer = v.deer!!
+                // From 50 px outside the far edge, heading for Thomas's nearer side.
+                val wall = if (v.elf.x < w / 2) -1 else 1
+                assertEquals(what, wall, deer.facing)
+                assertEquals(what, if (wall < 0) w + 50f * k else -50f * k, deer.x - wall * deer.pace * frame, 0.01f)
+                var waited = false
+                var sent = false
+                t = 0f
+                while (v.act == Act.DEER || v.deer != null) {
+                    if (santa && !sent && v.elf.lift > 0f) {
+                        v.goHome()
+                        sent = true
+                        // Turned back to its nearer edge, whichever it came from.
+                        assertEquals(what, if (deer.x < w / 2) -1 else 1, deer.facing)
+                    }
+                    v.step(frame)
+                    t += frame
+                    assertTrue("$what: no end", t < 60f)
+                    v.deer?.let { d ->
+                        assertTrue("$what: ${d.x}", d.x >= -50f * k - d.pace * frame && d.x <= w + 50f * k + d.pace * frame)
+                        if (d.mode == Mode.WAIT) {
+                            waited = true
+                            assertEquals(what, if (d.facing < 0) 30f * k else w - 30f * k, d.x, 0.01f)
+                            assertTrue(what, d.x - 24f * k >= 0f && d.x + 24f * k <= w)
+                        }
+                    }
+                    val e = v.elf
+                    if (!e.riding && !e.gone) {
+                        assertTrue("$what: Thomas at ${e.x}", e.x >= 13f * k - 0.01f && e.x <= w - 13f * k + 0.01f)
+                        assertTrue("$what: Thomas at ${e.y}", e.y >= 0f)
+                    }
+                    if (sent && v.act == Act.SANTA) break
+                }
+                assertTrue(what, santa || waited)
+                if (santa) {
+                    assertTrue(what, sent)
+                    // The reindeer gone past its edge, the sleigh comes and goes; nothing of the visit is left.
+                    var gone = 0f
+                    while (!v.gone) {
+                        v.step(frame)
+                        gone += frame
+                        assertTrue("$what: not gone", gone < 30f)
+                        v.deer?.let { d -> assertTrue("$what: ${d.x}", d.x >= -50f * k - d.pace * frame && d.x <= w + 50f * k + d.pace * frame) }
+                    }
+                } else {
+                    assertNull(what, v.act)
+                    assertTrue(what, deer.gone)
+                }
+            }
+        }
     }
 
     @Test fun turnsBackToItsNearerEdge() {

@@ -106,6 +106,41 @@ class SleighRulesTest {
         }
     }
 
+    /**
+     * A phone-shaped screen, 400 dp at 2.625 px a dp with tall sides: wherever Thomas waits, the team stops wholly on it,
+     * comes down to the ground there and leaves the way it was heading, up the other side and out of sight above the top.
+     */
+    @Test fun phoneShapedStopsOnScreen() {
+        val density = 2.625f
+        val k = density / 1.5f
+        val w = 400f * density
+        val ground = 2100f - 52f * k
+        var x = 0f
+        while (x <= w) {
+            checkStop(w, density, x)
+            x += 25f
+        }
+        for (at in listOf(13f * k, 0.25f * w, 0.5f * w, 0.75f * w, w - 13f * k)) {
+            val s = Sleigh(w, side(w, density), density, at, ground)
+            s.toStop(ground)
+            assertEquals(ground - 3f * k, s.body.y, 0.01f)
+            val back = s.stopX - s.heading * 30f * k
+            val front = s.stopX + s.heading * 124f * k
+            assertTrue("$back..$front on $w", min(back, front) >= 0f && max(back, front) <= w)
+            s.leave()
+            var last = s.body.x
+            var lastY = s.body.y
+            while (!s.gone) {
+                s.advance(frame, ground)
+                if (s.gone) break
+                assertTrue((s.body.x - last) * s.heading >= -0.01f)
+                last = s.body.x
+                lastY = s.body.y
+            }
+            assertTrue(lastY < 0f)
+        }
+    }
+
     @Test fun tallestPointStaysInBand() {
         // The board's 528 px high screen at three widths, and a tall one at 2 px per dp.
         val screens = listOf(Triple(960f, 528f, 1.5f), Triple(1280f, 528f, 1.5f), Triple(1920f, 528f, 1.5f), Triple(2560f, 1500f, 2f))
