@@ -8,11 +8,13 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 import androidx.test.core.app.ApplicationProvider
+import com.meridian11.books.bentobar.bar.FrameSync
 import com.meridian11.books.bentobar.bar.HolidayLayer
 import com.meridian11.books.bentobar.data.BarConfig
 import com.meridian11.books.bentobar.data.HolidayChoices
@@ -51,7 +53,8 @@ import kotlin.math.roundToInt
  * the bar found, as the choices, the access and the layout change, and when it stops. Every window it puts up is an app
  * overlay that takes no focus, at 0.8, exactly sized and named, and takes no touch but Thomas's own (2.5.1), which takes a
  * click on him; none is up with nothing in it, none without "Display over other apps", none once the Holiday item is gone
- * or the layer has stopped. The date is a December one.
+ * or the layer has stopped. The date is a December one. A test's windows commit nothing to a screen, so the layer is
+ * given [DrawnSync] for Android's `SurfaceSyncGroup` (2.5.3), but in one test that shows what Android's does here.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -61,6 +64,8 @@ class HolidayLayerTest {
     private lateinit var before: BarConfig
     private lateinit var scope: CoroutineScope
     private lateinit var layer: HolidayLayer
+    private val main = Handler(Looper.getMainLooper())
+    private val sync = DrawnSync(main)
     private val shown = HolidayRules.LayerFacts(stripOnView = true, appUnderBar = false, keyboardUp = false, panelOver = false,
         presenting = false, motionOff = false, inSeason = true)
 
@@ -76,7 +81,7 @@ class HolidayLayerTest {
         ShadowSettings.setCanDrawOverlays(true)
         HolidayItem.askAccess()
         scope = MainScope()
-        layer = HolidayLayer(app, Handler(Looper.getMainLooper()), scope)
+        layer = HolidayLayer(app, main, scope, sync)
         layer.start()
         idle()
     }
@@ -416,6 +421,9 @@ class HolidayLayerTest {
     /** His own window's step (`still`, `handing`, `moving`, `back`; `none` without one), how often it was moved, his pose. */
     private fun step() = Regex("step=(\\w+)").find(layer.dump())!!.groupValues[1]
     private fun moves() = Regex("moves=(\\d+)").find(layer.dump())!!.groupValues[1].toInt()
+    /** The hand-overs that were one frame of every window, and those that were the overlap (2.5.3). */
+    private fun synced() = Regex("synced=(\\d+)").find(layer.dump())!!.groupValues[1].toInt()
+    private fun fallbacks() = Regex("fallbacks=(\\d+)").find(layer.dump())!!.groupValues[1].toInt()
     private fun pose() = Regex("visit=(\\w+)").find(layer.dump())!!.groupValues[1]
 
     /**
@@ -454,21 +462,24 @@ class HolidayLayerTest {
         assertEquals("nothing: mid-jump", layer.pokeSaid())
         assertEquals(null, thomas().pointerIcon)
         idle(600)
-        // The next: the shovel. Busy, he is handed back to the band, and his own window goes once the band has drawn him.
+        // The next: the shovel. Busy, he is handed to the band in one frame of both, and his own window goes after it.
         assertEquals("shovel", layer.pokeSaid())
         assertTrue(layer.dump(), layer.dump().contains("act=shovel"))
         assertEquals("nothing: busy (shovel)", layer.pokeSaid())
         idle(200)
         assertEquals(setOf("BentoBar snow ground"), titles())
         assertTrue(layer.dump(), layer.dump().contains("thomas=down"))
-        // Done with it and walking again, his own comes back.
+        // Done with it and walking again, his own comes back: up empty, and he is swapped to it once it has shown a frame.
         idleWhile(60_000) { THOMAS !in titles() }
         assertTrue(layer.dump(), pokeable())
+        idleWhile(1_000) { step() != "still" }
+        assertEquals(0, fallbacks())
     }
 
     /**
      * A window added while Thomas's own is up lies over it and would draw the snow over him: his own is put up again on
-     * top, and the one it was goes once the new one has drawn. One window of his own at a time, after that.
+     * top, in a step (2.5.3: the band takes him in one frame, his own goes and comes back on top, empty, and takes him
+     * back). Never two windows of his own.
      */
     @Test fun hisOwnWindowStaysOnTop() {
         HolidayChoices.update { it.copy(elf = true) }
@@ -479,7 +490,10 @@ class HolidayLayerTest {
         HolidayChoices.update { it.copy(sides = true) }
         // The sides come at once, the band once the first flake has fallen that far (not only for a step of his: it stays
         // while his window stands still): each lies over his own when it comes, and his is put up again once it stands still.
-        idleWhile(60_000) { !("BentoBar snow ground" in titles() && step() == "still") }
+        idleWhile(60_000) {
+            assertTrue(windows().count { params(it).title == THOMAS } <= 1)
+            !("BentoBar snow ground" in titles() && step() == "still")
+        }
         idle(200)
         assertTrue("${titles()}", titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right", "BentoBar snow ground", THOMAS)))
         assertEquals(THOMAS, params(windows().last()).title.toString())
@@ -496,7 +510,8 @@ class HolidayLayerTest {
     /**
      * 2.5.2, measured on the window manager: over 10 s of his walk his own window is moved (`updateViewLayout`) at most 12
      * times, each a real change of its place, and stands still between; the band is up only while a step is under way.
-     * While he stands in his round it isn't moved at all.
+     * While he stands in his round it isn't moved at all. 2.5.3: each step hands him to the band and back in one frame of
+     * both windows, and none falls back to the overlap.
      */
     @Test fun hisOwnWindowMovesInSteps() {
         HolidayChoices.update { it.copy(elf = true) }
@@ -504,6 +519,8 @@ class HolidayLayerTest {
         idleWhile(10_000) { THOMAS !in titles() || step() != "still" }
         val v = thomas()
         val from = moves()
+        val swaps = synced()
+        sync.groups.clear()
         var changes = 0
         var at = listOf(params(v).x, params(v).y, params(v).width, params(v).height)
         // A step takes four frames at least, so looking at every frame sees each move. 10 s by the clock.
@@ -520,6 +537,9 @@ class HolidayLayerTest {
         val walked = moves() - from
         assertEquals("each move a real change of its place, and each change a move", changes, walked)
         assertTrue("$walked moves in 10 s", walked in 6..12)
+        assertTrue("two swaps in one frame a step: ${layer.dump()}", synced() - swaps >= 2 * walked)
+        assertEquals(0, fallbacks())
+        assertTrue("each of his own window and the band: ${sync.groups}", sync.groups.all { it == setOf(THOMAS, "BentoBar snow ground") })
         // Standing in his round (after the right side and the walk back): none.
         idleWhile(120_000) { pose() != "stand" }
         idleWhile(1_000) { step() != "still" }
@@ -527,5 +547,97 @@ class HolidayLayerTest {
         assertTrue(layer.dump(), pose() == "stand")
         idleWhile(5_000) { pose() == "stand" }
         assertEquals("no move while he stands", stood, moves())
+    }
+
+    /**
+     * Android's own `SurfaceSyncGroup` on a test's windows, which commit nothing (2.5.3): no swap is heard of on the screen
+     * (nor, without [DrawnSync], any window's frame), so each hand-over waits half a second and is the overlap, counted.
+     * Nothing waits for ever: his own window comes, steps after him, goes for the shovel and comes back as ever, one at a
+     * time.
+     */
+    @Test fun withAndroidsOwnSyncHereEachHandOverIsTheOverlapAndNothingWaits() {
+        val android = FrameSync.surfaces(main)
+        val framesHeard = object : FrameSync {
+            override fun group() = android.group()
+            override fun next(view: View, committed: Runnable) = sync.next(view, committed)
+        }
+        for (s in listOf(framesHeard, android)) {
+            layer.stop()
+            HolidayChoices.update { HolidayChoices.State() }
+            idle()
+            layer = HolidayLayer(app, main, scope, s)
+            layer.start()
+            HolidayChoices.update { it.copy(elf = true) }
+            look()
+            idleWhile(10_000) { THOMAS !in titles() || step() != "still" }
+            val from = moves()
+            val fell = fallbacks()
+            idleWhile(20_000) {
+                assertTrue(windows().count { params(it).title == THOMAS } <= 1)
+                moves() - from < 3
+            }
+            assertEquals(layer.dump(), 0, synced())
+            // Two a step: the last step's way back may be under way still.
+            assertTrue(layer.dump(), fallbacks() - fell >= 2 * (moves() - from) - 1)
+            // The shovel: he leaves it, and it goes; done, it comes back.
+            idleWhile(20_000) { !pokeable() }
+            while (layer.pokeSaid() != "shovel") idleWhile(20_000) { !pokeable() }
+            var left = 0
+            while (THOMAS in titles()) {
+                assertTrue("${s === android}: ${layer.dump()}", left < 2_000)
+                idle(100)
+                left += 100
+            }
+            idleWhile(60_000) { THOMAS !in titles() || step() != "still" }
+        }
+    }
+}
+
+/**
+ * Android's `SurfaceSyncGroup` as far as a test's windows go, which commit nothing to a screen (2.5.3): a window's frame
+ * is on the screen once it has drawn it, and a frame of several windows once each has. What each frame of several held,
+ * by the windows' titles.
+ */
+private class DrawnSync(private val main: Handler) : FrameSync {
+    val groups = ArrayList<Set<String>>()
+
+    override fun group(): FrameSync.Group = object : FrameSync.Group {
+        private val views = ArrayList<View>()
+
+        override fun add(view: View): Boolean {
+            views += view
+            view.invalidate()
+            return true
+        }
+
+        override fun ready(committed: Runnable?) {
+            groups += views.map { (it.layoutParams as WindowManager.LayoutParams).title.toString() }.toSet()
+            if (committed != null) drawn(views, committed)
+        }
+    }
+
+    override fun next(view: View, committed: Runnable) {
+        drawn(listOf(view), committed)
+        view.invalidate()
+    }
+
+    /** [done] once each of [views] has drawn a frame from now on. */
+    private fun drawn(views: List<View>, done: Runnable) {
+        var left = views.size
+        for (v in views) {
+            val observer = v.viewTreeObserver
+            observer.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+                private var heard = false
+
+                override fun onDraw() {
+                    if (heard) return
+                    heard = true
+                    val self = this
+                    // Not from inside its own call.
+                    main.post { if (observer.isAlive) observer.removeOnDrawListener(self) }
+                    if (--left == 0) main.post(done)
+                }
+            })
+        }
     }
 }
