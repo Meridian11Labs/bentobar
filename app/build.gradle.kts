@@ -12,8 +12,8 @@ android {
         applicationId = "com.meridian11.books.bentobar"
         minSdk = 34
         targetSdk = 37
-        versionCode = 32
-        versionName = "2.5.1"
+        versionCode = 33
+        versionName = "2.5.2"
     }
 
     // Release signing from ~/.config/bentobar (never committed). Absent -> unsigned release build.

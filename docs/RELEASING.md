@@ -275,18 +275,24 @@ learned the hard way" says why. Run it again on every new draft.
   something, and the plain one mid-jump. While he is busy (an act, sitting, napping, Santa on his way), up a side or
   at a side's foot he has no window of his own: a click on him reaches the app under him, and `holiday-layer` says
   `thomas=down`. A click on the taskbar beside him, and on an app just beside his window, still reaches it, with snow
-  falling. The window keeps up with him: no lag or flicker as he walks (taskbar shown and auto-hidden), as he climbs a
-  side and comes down again, as he jumps, as he starts an act and ends it (handed to the band and back), and as the
-  band's window comes when the first flake reaches it (he stays in front of the drift). `./bento debug windows` lists
-  "BentoBar Thomas" while he walks and the bar stays as it was (no effect hides for it as if a panel were open);
-  `./bento debug holiday-layer` gives `thomas=` and `pokeable=`; `./bento debug holiday poke` clicks him. Where he
+  falling; his window reaches 32 dp ahead of him as he walks (2.5.2), so a click there pokes him, and one beyond it
+  reaches the app. The window steps after him (2.5.2): about once a second as he walks, never while he stands
+  (`./bento debug holiday-layer`'s `moves=` goes up by about 10 in 10 s of a walk and not at all while he stands;
+  `step=` says where a step is), and at a step he neither jumps nor blinks nor shows twice, on bare ground (the band
+  comes for the step and goes) and with snow in the band; nor as he walks with the taskbar shown and auto-hidden, as he
+  climbs a side and comes down again, as he jumps, as he turns at a click, as he starts an act and ends it (handed to
+  the band and back), and as the band's window comes when the first flake reaches it (he stays in front of the drift).
+  `./bento debug windows` lists "BentoBar Thomas" while he walks and the bar stays as it was (no effect hides for it as
+  if a panel were open); `./bento debug holiday-layer` gives `thomas=` and `pokeable=`; `./bento debug holiday poke`
+  clicks him. Where he
   walks: a mouse wheel and a two-finger scroll with the pointer resting on his path still scroll the app (between his
   passes); with the taskbar auto-hidden, the pointer at the bottom edge over him still reveals it, and a swipe up from
   the bottom edge over him still works; a freeform window's bottom resize edge with him under it still resizes
   (between his passes). Play Protect and Safety Center quiet (`dumpsys safety_center`) after a night with Thomas
   visiting "until I send him home" and snow on. The cost while he walks: the frame cost (`dumpsys gfxinfo`), as
-  before, and system_server's CPU (`dumpsys cpuinfo` or `top`) beside a minute without him; TalkBack on, nothing is
-  said as he walks.
+  before, and system_server's CPU (`top`, a release build) while he walks within a few points of a minute with him up a
+  side, where he has no window of his own (2.5.1, which moved his window with every frame, cost system_server about 28%
+  of a core against 2%); TalkBack on, nothing is said as he walks.
 - **Play with Thomas** (hidden since 2.5.1). Neither Holiday cheer's menu nor its options name it or open it. In a
   debug build `./bento debug holiday game` opens it in a window of its own beside the settings window, titled "To the
   sleigh"; resizes down to its minimum, 640 x 520 dp, with nothing cut (the job buttons show

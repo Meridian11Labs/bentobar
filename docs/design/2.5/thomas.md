@@ -240,7 +240,7 @@ beneath. As built:
   build, trimmed after the review: his box already holds the "!" and the shovel), held inside the
   screen below the status bar (`thomasWindow`); in a jump it holds the whole jump from his feet on the ground, so it
   doesn't move for it. Moved with `updateViewLayout` only when it moved or changed size by a pixel; never added or
-  removed for a frame.
+  removed for a frame. In 2.5.1 it moved with him in every frame; from 2.5.2 it moves in steps (below).
 - **When** (`HolidayLayerRules.thomas`): up only while a click on him can do something and the layer shows: he walks
   or stands on the ground between the sides' feet (`Visit.pokeable`), or a click's turn or jump is under way
   (`Elf.tricking`). Busy (an act, sitting, napping, the ground moving, Santa on his way), at a side's foot, up a side,
@@ -262,7 +262,7 @@ beneath. As built:
 - **On top**: a window added while his own is up would lie over it (Android stacks a new window over the older ones of
   its kind) and draw the drift over his boots; his own is put up again over it, and the one it was goes once the new
   one has drawn him (it is drawn every frame meanwhile). A window added while the one it was still waits to go puts
-  him on top once it has gone (`restackDue`).
+  him on top once it has gone. From 2.5.2 only while his window stands still and that window is still up (`above`).
 - **Touches**: no two *untouchable* windows that are up together overlap (Android adds up one app's untouchable windows'
   opacity over a point and drops a touch through them above 0.8); his own may lie over them, since it passes no touch on.
   A click is `PokeGesture`: down and up within the touch slop and before the long-press time, a mouse's primary button
@@ -284,3 +284,38 @@ beneath. As built:
   (`HolidayGeometry.thomasEvent`).
 - **Debug builds**: `./bento debug holiday poke` clicks him and prints `turn`, `jump`, `shovel` or `nothing: <why>`;
   `holiday-layer` prints `thomas=[l,t][r,b]` (or `down`) and `pokeable=`.
+
+## 2.5.2: his window in steps
+
+On a Googlebook his window, moved in every frame, cost system_server 27 to 30% of one core while he walked (a release
+build, `top`), against about 2% with him up a side, where he has no window of his own; BentoBar's own process went from
+12.5% to 19.5%. Each move is a relayout, and since the window takes touches, a new accessibility window list and a
+`TYPE_WINDOWS_CHANGED` to every service, BentoBar's own included. As built:
+
+- **Where** (`HolidayGeometry.thomasWindow` with `lead`, `THOMAS_LEAD_DP`): his box and its 4 dp margin, and 32 dp more
+  ahead of him as he walks; no lead while he stands, turns or jumps (a jump keeps its room above him). At the screen's
+  edges the lead is cut, never his box: the window is not pushed back onto the screen for it. None of him on the screen
+  is no window, whatever of the lead would be.
+- **When it steps** (`HolidayLayerRules.Steps`, pure; `HolidayLayerRulesTest`): it stands still while his box and margin
+  are inside it and its lead is ahead of him (or he doesn't walk), and steps to his box with the lead ahead once they
+  would leave it, or as he walks the other way. At his walk (46 board px a second) that is about once a second: 8
+  moves in 10 s of a walk in the rules' run at 1.5 and 3 px per dp, 9 on Robolectric's window manager (the Compose
+  tests' `HolidayLayerTest.hisOwnWindowMovesInSteps`, which counts each `updateViewLayout` and each change of the
+  window's place); none while he stands. A click's turn is one step as he walks off the other way (none in the turn's
+  stand); a click's jump one into the jump's window, which holds all of it, and one as he walks on.
+- **No jump at a step.** Android may show a window's new place and its new picture in different frames, so the window
+  never draws him while it moves. A step goes `STILL` → `HANDING` → `MOVING` → `BACK` → `STILL`: handing, he is handed
+  to the windows he is in (`Scene.elfInOthers`; the band comes for it if nothing else has it up), and his window draws
+  him where it is until they have drawn him (`HolidayLayerRules.handed`, `HandBack`), then nothing; once it has drawn
+  nothing it is moved, once; once it has drawn a frame where it is now it draws him again, and once it has drawn him
+  the others leave him out. In each frame one or the other draws him (`aStepNeverShowsHimDisplacedNorLosesHim`). A
+  step takes four frames, 133 ms at 30 a second. What the board draws in front of him is drawn by the others too while
+  his window draws nothing.
+- **A click** is taken all along: the window is where it is, and the poke is the visit's (`HolidayLayer.poke`), wherever
+  he is in it. The lead takes clicks too: a click up to 32 dp ahead of him, and in the margin, pokes him and does not
+  reach the app beneath.
+- **On top**: the band that comes for a step and goes after it lies over his window meanwhile; it draws him too then,
+  so nothing is amiss, and his window is put up again over a window added after it only once it stands still and that
+  window is still up (`above`), not for each step.
+- **Debug builds**: `holiday-layer` adds `step=` (`still`, `handing`, `moving`, `back`, or `none` without a window) and
+  `moves=`, the window's moves since the layer started.

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.2 (2026-12-13)
+
+- **Thomas's window moves in steps: far less work for the system while he walks** (docs/design/2.5/thomas.md, "2.5.2:
+  his window in steps"). In 2.5.1 "BentoBar Thomas" was moved with him in every frame, and each move is a relayout and,
+  since the window takes touches, a new window list for every accessibility service: on a Googlebook system_server
+  took about 28% of a core while he walked, against 2% with him up a side. Now the window is his box, its 4 dp margin
+  and 32 dp more ahead of him as he walks (`HolidayGeometry.THOMAS_LEAD_DP`, cut at the screen's edges, never his box);
+  it stands still while his box and margin are inside it and steps only when they would leave it, or as he walks the
+  other way (`HolidayLayerRules.Steps`): about once a second while he walks (8 moves in 10 s of a walk in the rules'
+  run, 9 on Robolectric's window manager), none while he stands. At a step he is handed to the windows he is in; his
+  own draws nothing of him before it is moved and until it has drawn a frame where it is now, and then he is handed
+  back, so he is never drawn where the window was. The window still takes a click throughout. A window added during
+  a step puts his own up again only once it stands still and that window is still up, so the band that comes for a
+  step and goes does not. `./bento debug holiday-layer` gives `step=` and `moves=`. Nothing else changes for a person.
+
 ## 2.5.1 (2026-12-13)
 
 - **Thomas takes a click** (docs/design/2.5/thomas.md, "2.5.1: a click on Thomas"): while he walks or stands on the

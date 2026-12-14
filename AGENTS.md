@@ -154,9 +154,16 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     "BentoBar lights", "BentoBar confetti", "BentoBar Thomas"; while one is up Android shows its own silent "displaying
     over other apps" notification). "BentoBar Thomas" (2.5.1, docs/design/2.5/thomas.md) is up only while a click on
     him can do something (he walks or stands on the ground, `Visit.pokeable`, or a click's turn or jump is under way),
-    his box and 4 dp around it, and draws him alone (with what the board draws in front of him); a click there
-    (`PokeGesture`) makes him turn around, jump or get his shovel out in turn (`Visit.poke`). Busy (an act, sitting,
-    napping, Santa on his way) he is the band's again, as in 2.5.0, and a click there reaches the app. Since it takes
+    his box, 4 dp around it and 32 dp more ahead of him as he walks, and draws him alone (with what the board draws in
+    front of him); a click there (`PokeGesture`) makes him turn around, jump or get his shovel out in turn
+    (`Visit.poke`). It moves in steps (2.5.2, `HolidayLayerRules.Steps`), never with every frame: a move is a relayout and
+    a new window list for every accessibility service, which cost system_server a quarter of a core when it followed
+    him. It stands still while his box and margin are inside it and steps when they would leave it or he walks the other
+    way, about once a second, never while he stands; at a step he is handed to the windows he is in, it draws nothing
+    of him before it is moved and until it has drawn a frame there, then he is handed back. Put up again over a window
+    added after it only while it stands still and that window is still up (not for the band that comes for a step).
+    Busy (an act, sitting, napping, Santa on his way) he is the band's again, as in 2.5.0, and a click there reaches the
+    app. Since it takes
     touches Android lists it, so `BarService.look` leaves it out of the window list by where the layer put it
     (`HolidayGeometry.thomasListed`, and `forEffects` one like it that matched nothing). One Choreographer callback only
     while something moves (30, 8 or 2 frames a second on any refresh rate: `nextDue`, `askIn`; a frame fills in one
@@ -574,7 +581,8 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
   change; `noaccess` the ask, switching nothing on; `off` puts the choices back), bare `holiday` (the choices, the
   tricks, `asked`, `goingHome` and what runs), `holiday poke` (a click on Thomas: `turn`, `jump`, `shovel` or
   `nothing: why`), `holiday game` opens the hidden game's window (with BentoBar's service on), and `holiday-layer` (the layer's windows, frame rate and objects, in numbers: `visit=` Thomas's
-  pose, `act=` and `home=` while he visits, else `none`; `thomas=` his own window's place or `down`, `pokeable=`;
+  pose, `act=` and `home=` while he visits, else `none`; `thomas=` his own window's place or `down`, `step=` its step
+  (`still`, `handing`, `moving`, `back`, or `none`), `moves=` how often it was moved, `pokeable=`;
   `snowman=none|building|standing N%`); `sun stage evening|night|polar|nozone`; `progress stage
   morning|evening|yearend`; `breaks stage early|due`; `network stage wifi|ethernet|vpn|ipv6|offline` and `network off`
   (the Addresses section's rows; stage one before capturing the menu, so that no real address is in a picture). Each
