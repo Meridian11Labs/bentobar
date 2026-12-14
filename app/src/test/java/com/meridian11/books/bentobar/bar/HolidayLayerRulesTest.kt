@@ -473,44 +473,287 @@ class HolidayLayerRulesTest {
         assertEquals(setOf(Win.RIGHT), up(side))
     }
 
-    /** Its place: his box grown by 4 dp, held inside the screen; in a jump, the jump's whole height, and still. */
+    /**
+     * Where it is put up: his box grown by 4 dp, and 32 dp more ahead of him as he walks (2.5.2), held inside the screen;
+     * in a jump the jump's whole height and no lead.
+     */
     @Test fun thomasWindowIsHisBoxGrownAndHeldInside() {
         for (density in listOf(1.5f, 3f)) {
             val geo = HolidayGeometry.of(Box(0, 0, 2560, 1600), statusBarH = 54, navInsetBottom = 84, density = density)
             val k = density / 1.5f
             val m = kotlin.math.ceil(4f * density).toInt()
+            val lead = kotlin.math.ceil(32f * density).toInt()
             val v = visitOnG(density, geo)
             v.runUntil { it.elf.x > 1000f }
+            assertEquals("he walks to the right", 1, v.elf.facing)
             val s = Scene().apply { access = true; shows = true }.thomasFrom(v, geo)
             val box = HolidayGeometry.thomas(v.elf.x, v.elf.y, density, 0, geo.top)
-            assertEquals(Box(box.left - m, box.top - m, box.right + m, box.bottom + m), ownBox(s))
+            assertEquals(Box(box.left - m, box.top - m, box.right + m + lead, box.bottom + m), ownBox(s))
             assertEquals("his feet on the ground", geo.groundY + kotlin.math.ceil(6f * k).toInt() + m, s.ownBottom)
-            // A click's jump: the window holds all of it from the start, and doesn't move while he is up.
+            // A click's jump: a window put up in it holds all of it, from his feet on the ground, and has no lead.
             v.poke()
             v.run(0.5f)
             v.poke()
-            val x = v.elf.x
-            val at = HolidayGeometry.thomas(x, v.elf.groundY, density, 0, geo.top)
+            val at = HolidayGeometry.thomas(v.elf.x, v.elf.groundY, density, 0, geo.top)
             val jump = Box(at.left - m, at.top - kotlin.math.ceil(22f * k).toInt() - m, at.right + m, at.bottom + m)
             var frames = 0
             while (v.elf.jumping) {
-                s.thomasFrom(v, geo)
-                assertEquals(jump, ownBox(s))
-                assertTrue("he is inside it", s.elfTop >= s.ownTop && s.elfBottom <= s.ownBottom)
+                val mid = Scene().apply { access = true; shows = true }.thomasFrom(v, geo)
+                assertEquals(jump, ownBox(mid))
+                assertTrue("he is inside it", mid.elfTop >= mid.ownTop && mid.elfBottom <= mid.ownBottom)
                 v.step(frame)
                 frames++
             }
             assertTrue(frames >= 16)
-            s.thomasFrom(v, geo)
-            assertEquals("back down, it is his box again", box.top - m, s.ownTop)
+            val after = Scene().apply { access = true; shows = true }.thomasFrom(v, geo)
+            assertEquals("back down, it is his box again", box.top - m, after.ownTop)
         }
-        // Just past the left side's foot, where a click first does something: held at the screen's edge.
+        // Just past the left side's foot, where a click first does something: held at the screen's edge, the lead whole.
         val v = visitOnG()
         v.runUntil { it.pokeable }
         val s = scene().thomasFrom(v)
         assertTrue(s.own)
         assertEquals(0, s.ownLeft)
-        assertEquals(kotlin.math.ceil(v.elf.x + 36f).toInt() + 6, s.ownRight)
+        assertEquals(kotlin.math.ceil(v.elf.x + 36f).toInt() + 6 + 48, s.ownRight)
+    }
+
+    // ---- 2.5.2: Thomas's own window moves in steps
+
+    /**
+     * The layer's frames as far as Thomas's own window goes: each frame the visit moves on, the scene is filled in, his
+     * window is put where the steps say, and every window that is up draws once: his own draws him or nothing
+     * ([HolidayLayerRules.Steps.draws]), the others him while he is theirs ([Scene.elfInOthers]). What each drew, and where
+     * his window was moved, frame by frame.
+     */
+    private inner class Frames(val v: Visit, val geo: HolidayGeometry.Windows = g) {
+        val s = Scene().apply { access = true; shows = true }
+        /** His window drew him in that frame; the others did; his window was moved in it. */
+        val own = ArrayList<Boolean>()
+        val others = ArrayList<Boolean>()
+        val moved = ArrayList<Boolean>()
+        /** Where his window was in each frame; null: none. */
+        val at = ArrayList<Box?>()
+        private var drew = 0
+        private var handed = false
+
+        fun frame() {
+            v.step(frame)
+            HolidayLayerRules.thomas(s, v, geo, 0, drew, handed)
+            // Without a window of his own the layer takes it down (after a frame or so, as it lingers).
+            if (!s.own) s.steps.gone()
+            val place = if (s.own) ownBox(s) else null
+            moved += place != null && at.lastOrNull() != null && place != at.last()
+            at += place
+            own += place != null && s.steps.draws
+            if (place != null) drew++
+            others += s.elfInOthers
+            // A window drew him in this frame, so by the next he is handed over to it.
+            handed = s.elfInOthers
+        }
+
+        fun run(seconds: Float) = repeat(kotlin.math.round(seconds / frame).toInt()) { frame() }
+
+        fun runUntil(most: Float = 300f, until: () -> Boolean) {
+            var t = 0f
+            while (!until()) {
+                assertTrue("not within $most s", t < most)
+                frame()
+                t += frame
+            }
+        }
+
+        fun still() = runUntil(2f) { s.steps.phase == HolidayLayerRules.Steps.Phase.STILL }
+
+        val moves: Int get() = moved.count { it }
+    }
+
+    /**
+     * The step itself, frame by frame (2.5.2): his window stands still while his box and its margin are inside it and the
+     * lead is ahead of him; once they would leave it he is handed to the windows he is in, and his window draws him until
+     * they have drawn him, then nothing; once it has drawn nothing it is moved, once, to his box and the lead ahead; once it
+     * has drawn a frame there it draws him again, and once it has drawn him the others leave him out.
+     */
+    @Test fun aStepHandsHimOverMovesOnceAndHandsHimBack() {
+        val st = HolidayLayerRules.Steps()
+        fun place() = Box(st.left, st.top, st.right, st.bottom)
+        fun at(l: Int, r: Int, lead: Int) {
+            st.need(l, 0, r, 50)
+            st.want(if (lead < 0) l - 50 else l, 0, if (lead > 0) r + 50 else r, 50)
+        }
+        // Put up walking right: at his box and the lead, drawing him; the others too until it has drawn.
+        at(100, 200, 1)
+        st.follow(1, drew = 0, handed = false)
+        assertEquals(Box(100, 0, 250, 50), place())
+        assertEquals(HolidayLayerRules.Steps.Phase.BACK, st.phase)
+        assertTrue(st.draws)
+        assertFalse(st.shown)
+        st.follow(1, drew = 0, handed = false)
+        assertFalse("it has not drawn yet", st.shown)
+        st.follow(1, drew = 1, handed = false)
+        assertTrue(st.shown)
+        // He walks into the lead: it stands still.
+        at(140, 240, 1)
+        st.follow(1, drew = 2, handed = false)
+        assertEquals(HolidayLayerRules.Steps.Phase.STILL, st.phase)
+        assertEquals(Box(100, 0, 250, 50), place())
+        at(150, 250, 1)
+        st.follow(1, drew = 3, handed = false)
+        assertEquals("all of him still inside", HolidayLayerRules.Steps.Phase.STILL, st.phase)
+        // A pixel more and he would leave it: he is handed over, and his window still draws him where it is.
+        at(151, 251, 1)
+        st.follow(1, drew = 4, handed = false)
+        assertEquals(HolidayLayerRules.Steps.Phase.HANDING, st.phase)
+        assertFalse(st.shown)
+        assertTrue(st.draws)
+        at(152, 252, 1)
+        st.follow(1, drew = 5, handed = false)
+        assertTrue("the others have not drawn him yet", st.draws)
+        st.follow(1, drew = 6, handed = true)
+        assertFalse("they have: it draws nothing", st.draws)
+        assertEquals(Box(100, 0, 250, 50), place())
+        st.follow(1, drew = 6, handed = true)
+        assertEquals("not moved before it has drawn nothing", Box(100, 0, 250, 50), place())
+        at(153, 253, 1)
+        st.follow(1, drew = 7, handed = true)
+        assertEquals(HolidayLayerRules.Steps.Phase.MOVING, st.phase)
+        assertEquals("moved once, to his box and the lead now", Box(153, 0, 303, 50), place())
+        assertEquals(1, st.moves)
+        assertFalse(st.draws)
+        st.follow(1, drew = 7, handed = true)
+        assertFalse("nothing until it has drawn a frame where it is now", st.draws)
+        st.follow(1, drew = 8, handed = true)
+        assertEquals(HolidayLayerRules.Steps.Phase.BACK, st.phase)
+        assertTrue(st.draws)
+        assertFalse("the others draw him until it has", st.shown)
+        st.follow(1, drew = 9, handed = true)
+        assertTrue(st.shown)
+        assertEquals(1, st.moves)
+        // He stands, and turns: no lead is asked for, and it stands still.
+        st.follow(0, drew = 10, handed = false)
+        assertEquals(HolidayLayerRules.Steps.Phase.STILL, st.phase)
+        // He walks the other way, his lead behind him: a step, though all of him is inside.
+        at(160, 260, -1)
+        st.follow(-1, drew = 11, handed = false)
+        assertEquals(HolidayLayerRules.Steps.Phase.HANDING, st.phase)
+        st.follow(-1, drew = 12, handed = true)
+        st.follow(-1, drew = 13, handed = true)
+        assertEquals(Box(110, 0, 260, 50), place())
+        assertEquals(-1, st.lead)
+        // Gone: put up again where he is.
+        st.gone()
+        assertFalse(st.placed)
+        at(400, 500, 0)
+        st.follow(0, drew = 14, handed = false)
+        assertEquals(Box(400, 0, 500, 50), place())
+        assertEquals("putting it up is no move", 2, st.moves)
+    }
+
+    /**
+     * Measured (2.5.2): over 10 s of a walk his window moves about once a second (at most 12 times), each time to his box
+     * and the lead ahead, and stands still between; while he stands it doesn't move at all. Both densities.
+     */
+    @Test fun hisWindowStepsAboutOnceASecondAndNeverWhileHeStands() {
+        for (density in listOf(1.5f, 3f)) {
+            val geo = HolidayGeometry.of(Box(0, 0, 2560, 1600), statusBarH = 54, navInsetBottom = 84, density = density)
+            val m = kotlin.math.ceil(4f * density).toInt()
+            val lead = kotlin.math.ceil(32f * density).toInt()
+            val v = visitOnG(density, geo)
+            v.runUntil { it.pokeable }
+            val f = Frames(v, geo)
+            f.still()
+            val from = f.moved.size
+            repeat(300) {
+                f.frame()
+                assertEquals("he walks all along", Elf.Pose.WALK, v.elf.pose)
+                assertTrue(f.s.own)
+                if (f.moved.last()) {
+                    val box = HolidayGeometry.thomas(v.elf.x, v.elf.y, density, 0, geo.top)
+                    assertEquals("to his box and the lead ahead", box.right + m + lead, f.at.last()!!.right)
+                    assertEquals(box.left - m, f.at.last()!!.left)
+                }
+            }
+            val walked = f.moved.subList(from, f.moved.size).count { it }
+            assertTrue("$walked moves in 10 s at $density", walked in 6..12)
+            // Standing in his round: none.
+            f.runUntil { v.elf.doing == Elf.Pose.STAND && v.elf.pose == Elf.Pose.STAND }
+            f.still()
+            val stood = f.moved.size
+            var frames = 0
+            while (v.elf.pose == Elf.Pose.STAND) {
+                f.frame()
+                frames++
+            }
+            assertTrue("he stood $frames frames", frames >= 15)
+            assertEquals("no move while he stands", 0, f.moved.subList(stood, f.moved.size - 1).count { it })
+        }
+    }
+
+    /**
+     * A click's turn: no step while he stands facing the other way, one as he walks off that way, the lead then ahead of
+     * him on the other side. A click's jump: one step to the jump's window, which holds all of it and stands still while
+     * he is up, and one as he walks on.
+     */
+    @Test fun aTurnAndAJumpStepOnceEach() {
+        val v = visitOnG()
+        v.runUntil { it.elf.x > 600f }
+        val f = Frames(v)
+        f.still()
+        val before = f.moves
+        assertEquals(Poke.TURN, v.poke())
+        while (v.elf.pose == Elf.Pose.STAND) f.frame()
+        assertEquals("none while he turns", before, f.moves)
+        f.run(0.3f)
+        assertEquals("one as he walks the other way", before + 1, f.moves)
+        assertEquals(-1, f.s.steps.lead)
+        f.still()
+        val box = HolidayGeometry.thomas(v.elf.x, v.elf.y, 1.5f, 0, g.top)
+        assertTrue("the lead ahead of him", f.at.last()!!.left < box.left - 6 - 20)
+        // The jump.
+        f.run(0.2f)
+        val walked = f.moves
+        assertEquals(Poke.JUMP, v.poke())
+        f.frame()
+        assertEquals(HolidayLayerRules.Steps.Phase.HANDING, f.s.steps.phase)
+        f.runUntil(1f) { f.s.steps.phase == HolidayLayerRules.Steps.Phase.STILL && v.elf.jumping }
+        assertEquals("one step into the jump's window", walked + 1, f.moves)
+        val jump = f.at.last()!!
+        while (v.elf.jumping) {
+            f.frame()
+            assertEquals("it stands still while he is up", jump, f.at.last())
+            assertTrue("and holds him", f.s.elfTop >= jump.top && f.s.elfBottom <= jump.bottom)
+        }
+        f.run(0.3f)
+        assertEquals("and one as he walks on", walked + 2, f.moves)
+    }
+
+    /**
+     * Never displaced, never lost: over half a minute of walks, turns, jumps and stands, at both densities, his window is
+     * moved only after a frame in which it drew nothing of him, and draws nothing in the frame it is moved in; it stops
+     * drawing him only after the others have drawn him for a frame, and the others leave him out only after it has drawn
+     * him for a frame. In every frame one or the other draws him.
+     */
+    @Test fun aStepNeverShowsHimDisplacedNorLosesHim() {
+        for (density in listOf(1.5f, 3f)) {
+            val geo = HolidayGeometry.of(Box(0, 0, 2560, 1600), statusBarH = 54, navInsetBottom = 84, density = density)
+            val v = visitOnG(density, geo)
+            v.runUntil { it.elf.x > 600f * density / 1.5f }
+            val f = Frames(v, geo)
+            for (second in 0 until 30) {
+                if (second % 4 == 1) v.poke()
+                f.run(1f)
+            }
+            assertTrue("it stepped: ${f.moves}", f.moves >= 15)
+            for (i in 1 until f.own.size) {
+                if (f.at[i] == null) continue
+                assertTrue("someone draws him in frame $i", f.own[i] || f.others[i])
+                if (f.moved[i]) {
+                    assertFalse("moved in frame $i after a frame with him in it", f.own[i - 1])
+                    assertFalse("moved in frame $i drawing him", f.own[i])
+                }
+                if (f.own[i - 1] && !f.own[i]) assertTrue("handed over in frame $i", f.others[i - 1] && f.others[i])
+                if (f.others[i - 1] && !f.others[i]) assertTrue("handed back in frame $i", f.own[i - 1] && f.own[i])
+            }
+        }
     }
 
     private fun Visit.run(seconds: Float) = repeat(kotlin.math.round(seconds / frame).toInt()) { step(frame) }
