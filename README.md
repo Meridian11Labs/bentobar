@@ -248,8 +248,8 @@ its popup is open, and the picture is never recorded, stored or sent.
 sleigh), the lights and the confetti draw over the edges of other apps, so they need Android's Display over other
 apps access. BentoBar asks for it when you add the item: the settings window turns to the item's options, which start
 with the ask and **Allow**, and its menu leads with the same while the access is missing. Allowing it there switches
-on snow down the sides and Thomas, if nothing was on yet. Only Thomas takes a click or a tap, and only while he walks
-or stands: it makes him turn around, jump or shovel. While he is busy, a click on him reaches the app beneath, as it
+on snow down the sides and Thomas, if nothing was on yet. Only Thomas takes a click or a tap, on him or just ahead of him as he
+walks, and only while he walks or stands: it makes him turn around, jump or shovel. While he is busy, a click on him reaches the app beneath, as it
 does everywhere else; nothing else of the effects takes one, and they read nothing on the screen. While one is up Android
 shows its own silent notification, "BentoBar is displaying over other apps". Snow in the bar needs nothing. Which
 cheers you switch on stays on this device, like the calendar choices.
