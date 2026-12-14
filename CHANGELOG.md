@@ -16,8 +16,14 @@
   on top in a step of its own. Where a frame can't be had together (a window Android won't add, a frame or a commit
   not heard of within 0.5 s) it is 2.5.2's overlap, so he is never lost and nothing waits for ever. The pure part is
   `HolidayLayerRules.Steps` (`hold`, `swap`, `committed`), and `HolidayLayerRulesTest` runs it on a screen that shows
-  each window's frames one to three frames late: exactly one window shows him in every frame. `./bento debug
-  holiday-layer` adds `synced=` and `fallbacks=`. A turn's stand that a jump cut short no longer keeps his window up
+  each window's frames one to three frames late: exactly one window shows him in every frame. A swap waits until his
+  window and every window he is in have shown a frame, whichever first frame comes first (the band and his window coming
+  up together, a side's window he rises into in a jump near its foot), and one the layer can't make yet is asked for
+  again (`Steps.notYet`), so neither falls back to the overlap. Put up again on top, the window his own was stays and
+  takes a click until the new one has him (Android passes a touch to a window only once it has shown a frame), and only
+  a window that lies over his puts it up again (`HolidayLayerRules.covered`: not the lights, nor a side far from him;
+  each time is a new window list for every accessibility service). A window's frame listener lives for one frame, also
+  when asked for before the window was attached. `./bento debug holiday-layer` adds `synced=` and `fallbacks=`. A turn's stand that a jump cut short no longer keeps his window up
   through the shovel a third quick click brings. Nothing else changes for a person.
 
 ## 2.5.2 (2026-12-13)

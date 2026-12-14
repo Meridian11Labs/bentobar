@@ -284,8 +284,11 @@ learned the hard way" says why. Run it again on every new draft.
   the band and back), and as the band's window comes when the first flake reaches it (he stays in front of the drift).
   No doubled and no missing frame at any of those (2.5.3): a recording of the screen at 60 frames a second, his outline
   measured in each frame, shows him exactly once, never darker and never with a second pompom, through walking steps,
-  a turn, a jump and a shovel; `holiday-layer`'s `synced=` goes up by two a step and `fallbacks=` stays at 0 (a
-  fallback is 2.5.2's overlap: a hand-over that could not be had in one frame).
+  a turn, a jump and a shovel, as the effects are shown again with him on the ground (a full-screen app and back), and in
+  a jump at a side's foot on bare ground; `holiday-layer`'s `synced=` goes up by two a step and `fallbacks=` stays at 0
+  (a fallback is 2.5.2's overlap: a hand-over that could not be had in one frame). Snow switched on while he walks:
+  the lights and the sides coming don't put his window up again (only the band does, as it lies over it), and while
+  his is put up again on top a click on him keeps poking him.
   `./bento debug windows` lists "BentoBar Thomas" while he walks and the bar stays as it was (no effect hides for it as
   if a panel were open); `./bento debug holiday-layer` gives `thomas=` and `pokeable=`; `./bento debug holiday poke`
   clicks him. Where he

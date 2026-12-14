@@ -168,11 +168,18 @@ internal class HolidayLayer(
     private var thomasDownAt = 0L
     /**
      * A window added while Thomas's own was up lies over it, and would draw the snow over him: his is put up again on top,
-     * in a step of its own ([Steps.stack]: the others take him, it goes and comes back on top, empty, and takes him back).
+     * in a step of its own ([Steps.stack]: the others take him, a new one comes on top, empty, and takes him back).
      * [above]: the windows added since his was last put on top. It is put up again only while it stands still and one of
-     * them is still up: not for the band that comes for a step and goes after it.
+     * them that lies over it is still up: not for the band that comes for a step and goes after it, nor for a window
+     * elsewhere on the screen.
      */
     private val above: EnumSet<Win> = EnumSet.noneOf(Win::class.java)
+    /**
+     * The window his own was, while the one put up again on top hasn't taken him yet: it draws nothing, and takes a click on
+     * him meanwhile, as Android passes a touch to a window only once it has shown a frame. It goes once the new one has him
+     * ([Steps.Phase.STILL]).
+     */
+    private var oldThomas: Pane? = null
     /** The frames Thomas's own windows have drawn, all told: what his window's steps count by ([HolidayLayerRules.Steps]). */
     private var thomasFrames = 0
     /** The times his own window was moved (Android's `updateViewLayout`), for the debug line and the tests. */
@@ -233,7 +240,7 @@ internal class HolidayLayer(
     }
 
     /** Thomas's own window is up: the one of the layer's that Android lists, since it takes touches. */
-    val thomasUp: Boolean get() = panes[Win.THOMAS] != null
+    val thomasUp: Boolean get() = panes[Win.THOMAS] != null || oldThomas != null
 
     /**
      * The places Thomas's own window was put at lately, newest first, while it is up and for [THOMAS_LISTED_MS] after it
@@ -521,12 +528,14 @@ internal class HolidayLayer(
         f.handed = g == null || HolidayLayerRules.handed(scene, g, up, drawn)
         f.othersShown = g == null || HolidayLayerRules.ready(scene, g, up, shownWins)
         f.ownShown = Win.THOMAS in shownWins
-        f.covered = coveredBy()
+        f.covered = coveredBy(g)
         fill()
         if (g == null) up.clear() else HolidayLayerRules.up(scene, g, up)
         // What comes is up before what goes leaves, so no frame shows neither. Thomas's own comes last ([WINS]' order).
         if (g != null) for (w in WINS) if (w in up && !place(w, g, Win.LIGHTS in up)) { refused(); return }
         for (w in WINS) if (w !in up) takeDown(w)
+        // The one put up again on top has him: the one it was goes.
+        if (scene.steps.phase == Steps.Phase.STILL) oldThomas?.let { oldThomas = null; gone(it) }
         // He changes hands in this frame: in one frame of every window, or by the overlap.
         if (g != null && scene.steps.swap != Steps.Swap.NONE) swap(g)
         // Handed from his own window to the ones he is in: from now on each counts once it has drawn again.
@@ -543,7 +552,8 @@ internal class HolidayLayer(
     /**
      * The swap [Steps.swap] asks for: the next frame of every window that is up, applied together ([FrameSync]), with
      * him in the ones that take him and out of the one that lets him go. Each of those must have shown a frame of its own
-     * already (a new window's first is the system's); else, or where Android won't have a window in it, the overlap.
+     * already (a new window's first is the system's): else it waits for a later frame ([Steps.notYet]; the steps fall back
+     * to the overlap only half a second into the hand-over). Where Android won't have a window in it, the overlap.
      */
     private fun swap(g: HolidayGeometry.Windows) {
         val lightsUp = Win.LIGHTS in up
@@ -553,7 +563,7 @@ internal class HolidayLayer(
             if (panes[w]?.shown != true) ok = false
         }
         if (!ok) {
-            scene.swapped(false)
+            scene.steps.notYet()
             return
         }
         val group = sync.group()
@@ -613,12 +623,14 @@ internal class HolidayLayer(
         // Thomas's own window stands where its steps put it ([Scene.steps]); while he leaves it, where it was.
         val mine = w == Win.THOMAS
         if (mine && !s.own) return true
-        // To be put up again on top ([Steps.stack]): the others have him, and this one, empty, goes and comes back.
+        // To be put up again on top ([Steps.stack]): the others have him, and a new one comes over them, empty. This one,
+        // empty too, stays and takes a click until that has him ([oldThomas]).
         var again = false
         if (mine) panes[Win.THOMAS]?.let { p ->
             if (p.stack != s.steps.stack) {
                 panes.remove(Win.THOMAS)
-                gone(p)
+                oldThomas?.let { gone(it) }
+                oldThomas = p
                 again = true
             }
         }
@@ -668,10 +680,11 @@ internal class HolidayLayer(
         return true
     }
 
-    /** A window added after Thomas's own lies over it and is up this frame ([above], [up]). */
-    private fun coveredBy(): Boolean {
-        for (w in WINS) if (w != Win.THOMAS && w in above && w in up) return true
-        return false
+    /** A window added after Thomas's own lies over it and is up this frame ([above], [up], [HolidayLayerRules.covered]). */
+    private fun coveredBy(g: HolidayGeometry.Windows?): Boolean {
+        val p = panes[Win.THOMAS]?.params ?: return false
+        if (g == null) return false
+        return HolidayLayerRules.covered(Box(p.x, p.y, p.x + p.width, p.y + p.height), above, up, g)
     }
 
     /** Thomas's own window was put at [left], [top], [right], [bottom]: kept among the last [PLACED] ([thomasPlaced]). */
@@ -698,6 +711,7 @@ internal class HolidayLayer(
 
     private fun takeDown(w: Win) {
         if (w == Win.THOMAS) {
+            oldThomas?.let { oldThomas = null; gone(it) }
             above.clear()
             // The next window of his is put up anew, where he is then.
             scene.steps.gone()
@@ -776,10 +790,11 @@ internal class HolidayLayer(
             showNext()
         }
 
-        /** Shown once its next frame is on the screen ([shown]); not until then. */
+        /** Shown once its next frame is on the screen ([shown]); not until then. Not attached yet, [onAttachedToWindow] asks. */
         fun showNext() {
             shown = false
             val n = ++showing
+            if (!isAttachedToWindow) return
             sync.next(this, Runnable {
                 if (n == showing) {
                     shown = true
@@ -805,6 +820,8 @@ internal class HolidayLayer(
             val v = visit
             val flying = confetti?.takeIf { !it.done }
             if (win == Win.THOMAS) {
+                // The one it was, while one put up again on top takes him ([oldThomas]): nothing more, and no frame of his.
+                if (this !== panes[Win.THOMAS]) return
                 thomasFrames++
                 // About to move, or moving: nothing, so that he is never drawn where the window was ([Steps]). The windows
                 // he is in draw him meanwhile, and all that is in front of him.
@@ -1066,9 +1083,10 @@ internal interface FrameSync {
             }
 
             override fun next(view: View, committed: Runnable) {
-                val observer = view.viewTreeObserver
-                observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
                     override fun onPreDraw(): Boolean {
+                        // The window's own observer, which a view's from before it was attached was merged into: once only.
+                        val observer = view.viewTreeObserver
                         if (observer.isAlive) observer.removeOnPreDrawListener(this)
                         view.rootSurfaceControl?.applyTransactionOnDraw(
                             SurfaceControl.Transaction().addTransactionCommittedListener(onMain) { committed.run() },
@@ -1322,15 +1340,18 @@ internal object HolidayLayerRules {
      *   frame with it letting go ([Swap.TO_OTHERS]); once that is on the screen it is moved, once, to his box and the lead
      *   ahead of him (or, covered, put up anew on top: [stack]).
      * - [Phase.MOVING]: the others have him ([Hold.OTHERS]), and it draws nothing; once it has shown a frame where it is now
-     *   ([Facts.ownShown]) it takes him back in one frame with them ([Swap.TO_OWN]).
+     *   ([Facts.ownShown]), and each of them has shown one of its own ([Facts.othersShown]), it takes him back in one frame
+     *   with them ([Swap.TO_OWN]).
      * - [Phase.BACK]: that frame on its way; once it is on the screen, still, and a window that came only for the step goes.
      * - [Phase.LEAVING]: he wants it no longer (busy, up a side, off with Santa): the others take him as for a step, and it
      *   goes.
      * Put up anew it is up empty, the others having him, as after a move ([Phase.MOVING]).
      *
-     * A swap that can't be had in one frame (a window Android won't add to it, a frame or a commit that doesn't come within
-     * [WAIT_MS]) is 2.5.2's overlap ([Hold.BOTH], counted in [fallbacks]): both draw him until the one taking him has
-     * drawn him, so he is never lost and nothing waits for ever. A click on it is taken all along: the poke is the
+     * Every window in a swap must have shown a frame of its own: one that hasn't yet (its first frames come in any order,
+     * and a window may come up for him in the very frame a swap is asked for) leaves the swap for a later frame
+     * ([notYet]). A swap that can't be had in one frame (a window Android won't add to it, a frame or a commit that doesn't
+     * come within [WAIT_MS]) is 2.5.2's overlap ([Hold.BOTH], counted in [fallbacks]): both draw him until the one taking
+     * him has drawn him, so he is never lost and nothing waits for ever. A click on it is taken all along: the poke is the
      * visit's, wherever the window is. The layer moves the window where this says, and only when it says something else
      * ([moves]).
      */
@@ -1479,11 +1500,12 @@ internal object HolidayLayerRules {
                 Phase.MOVING -> when {
                     // The others have him: it just goes.
                     !wanted -> drop()
-                    f.ownShown -> backOrOn(way, together = true)
-                    // Nothing heard of its frame: once it has drawn one, back by the overlap.
+                    // It and every window that is to let him go have shown a frame of their own: a swap in one frame.
+                    f.ownShown && f.othersShown -> backOrOn(way, together = true)
+                    // Nothing heard of their frames: once it has drawn one, back by the overlap.
                     late() && drew > mark -> backOrOn(way, together = false)
                 }
-                Phase.BACK -> toOwn(wanted)
+                Phase.BACK -> toOwn(wanted, way, f)
             }
         }
 
@@ -1499,9 +1521,11 @@ internal object HolidayLayerRules {
                     // The frame may not be on the screen: both draw him, as in 2.5.2, until the others have.
                     late() -> overlap()
                 }
+                // Asked for once they and it have shown a frame of their own, and again each frame the layer couldn't make it
+                // yet ([notYet]); half a second into the hand-over, the overlap whatever they say.
                 hold == Hold.OWN -> when {
-                    f.othersShown -> swap = Swap.TO_OTHERS
                     late() -> overlap()
+                    f.othersShown && f.ownShown -> swap = Swap.TO_OTHERS
                 }
                 hold == Hold.BOTH -> if (f.handed) {
                     hold = Hold.OTHERS
@@ -1513,7 +1537,7 @@ internal object HolidayLayerRules {
         }
 
         /** It takes him back: once that frame is on the screen, or by the overlap, still. */
-        private fun toOwn(wanted: Boolean) {
+        private fun toOwn(wanted: Boolean, way: Int, f: Facts) {
             when {
                 syncing -> when {
                     committedId == syncId -> {
@@ -1528,6 +1552,16 @@ internal object HolidayLayerRules {
                 hold == Hold.BOTH -> if (drew > mark) {
                     hold = Hold.OWN
                     phase = Phase.STILL
+                }
+                // The swap not made yet ([notYet]: a window he is in had shown no frame of its own): asked again once they
+                // all have, stepping on first if he has left it meanwhile; half a second on, the overlap.
+                else -> when {
+                    !holds(way) -> {
+                        if (put(way)) moves++
+                        to(Phase.MOVING)
+                    }
+                    late() -> overlap()
+                    f.ownShown && f.othersShown -> swap = Swap.TO_OWN
                 }
             }
         }
@@ -1584,6 +1618,16 @@ internal object HolidayLayerRules {
             return ++syncId
         }
 
+        /**
+         * The layer couldn't make the swap [swap] asked for in this frame: a window he is in, or his own, has shown no frame
+         * of its own yet (one put up or that he stepped into in this very frame, or one whose first frame came later than
+         * another's). Nothing changes hands; it is asked for again in a later frame, and only [WAIT_MS] into the hand-over
+         * is it the overlap.
+         */
+        fun notYet() {
+            swap = Swap.NONE
+        }
+
         /** The frame of swap [id] is on the screen (Android committed it). */
         fun committed(id: Int) {
             if (id != 0 && id == syncId) committedId = id
@@ -1630,6 +1674,22 @@ internal object HolidayLayerRules {
             /** How long a hand-over waits for a frame or a commit before it is done by the overlap, in ms. */
             const val WAIT_MS = 500L
         }
+    }
+
+    /**
+     * Thomas's own window, at [own] on the screen, is covered: a window of [above] (added after it) that is in [up] lies
+     * over it, on [g]. One elsewhere on the screen (the lights under the bar, a side he is far from) leaves it be, since
+     * putting it up again on top is a step and, as it takes touches, a new window list for every accessibility service.
+     */
+    fun covered(own: Box, above: Set<Win>, up: Set<Win>, g: HolidayGeometry.Windows): Boolean {
+        val lightsUp = Win.LIGHTS in up
+        val all = Win.entries
+        for (i in all.indices) {
+            val w = all[i]
+            if (w == Win.THOMAS || w !in above || w !in up) continue
+            if (boxOf(w, g, lightsUp).intersects(own)) return true
+        }
+        return false
     }
 
     /**

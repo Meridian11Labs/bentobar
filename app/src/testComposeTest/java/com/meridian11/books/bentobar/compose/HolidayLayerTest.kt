@@ -1,6 +1,7 @@
 package com.meridian11.books.bentobar.compose
 
 import android.app.Application
+import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -477,9 +478,9 @@ class HolidayLayerTest {
     }
 
     /**
-     * A window added while Thomas's own is up lies over it and would draw the snow over him: his own is put up again on
-     * top, in a step (2.5.3: the band takes him in one frame, his own goes and comes back on top, empty, and takes him
-     * back). Never two windows of his own.
+     * A window added while Thomas's own is up that lies over it would draw the snow over him: his own is put up again on
+     * top, in a step (2.5.3: the band takes him in one frame, a new one comes on top, empty, and takes him back, and the
+     * one it was goes then). One elsewhere on the screen (the sides, while he is on the ground away from them) leaves it be.
      */
     @Test fun hisOwnWindowStaysOnTop() {
         HolidayChoices.update { it.copy(elf = true) }
@@ -487,12 +488,16 @@ class HolidayLayerTest {
         idle(2_000)
         idleWhile(1_000) { step() != "still" }
         assertEquals(setOf(THOMAS), titles())
+        val first = thomas()
         HolidayChoices.update { it.copy(sides = true) }
-        // The sides come at once, the band once the first flake has fallen that far (not only for a step of his: it stays
-        // while his window stands still): each lies over his own when it comes, and his is put up again once it stands still.
+        idle(300)
+        assertTrue("${titles()}", titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right")))
+        assertEquals("the sides lie elsewhere: the same window", listOf(first), windows().filter { params(it).title == THOMAS })
+        // The band once the first flake has fallen that far (not only for a step of his: it stays while his window stands
+        // still): it lies over his own, and his is put up again once it stands still.
         idleWhile(60_000) {
-            assertTrue(windows().count { params(it).title == THOMAS } <= 1)
-            !("BentoBar snow ground" in titles() && step() == "still")
+            assertTrue(windows().count { params(it).title == THOMAS } <= 2)
+            !("BentoBar snow ground" in titles() && step() == "still" && first !in windows())
         }
         idle(200)
         assertTrue("${titles()}", titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right", "BentoBar snow ground", THOMAS)))
@@ -505,6 +510,83 @@ class HolidayLayerTest {
         look()
         idle(100)
         assertEquals(THOMAS, params(windows().last()).title.toString())
+    }
+
+    /**
+     * Put up again on top (the review's L1), the window his own was stays and takes a click until the new one has shown a
+     * frame and has him: Android passes a touch to a window only once it has shown a frame, and meanwhile a click on him
+     * would reach the app beneath. Here each window's frame is on the screen 150 ms after it drew.
+     */
+    @Test fun putUpAgainOnTopTheOneItWasTakesAClickUntilTheNewOneHasHim() {
+        layer.stop()
+        HolidayChoices.update { HolidayChoices.State() }
+        idle()
+        val late = DrawnSync(main, lateMs = 150)
+        layer = HolidayLayer(app, main, scope, late)
+        layer.start()
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idleWhile(10_000) { THOMAS !in titles() || step() != "still" }
+        val first = thomas()
+        HolidayChoices.update { it.copy(sides = true) }
+        var before = listOf(first)
+        var both = 0
+        var clicked = false
+        idleWhile(60_000) {
+            val now = windows().filter { params(it).title == THOMAS }
+            assertTrue(now.size <= 2)
+            for (went in before) if (went !in now && went in late.shown) {
+                assertTrue("one that took a click went with none that has shown a frame up: ${layer.dump()}",
+                    now.isEmpty() || now.any { it in late.shown })
+            }
+            if (now.size == 2) {
+                both++
+                assertTrue("not before the new one has him", step() != "still")
+                now.forEach(::assertOverlay)
+                if (!clicked && pokeable()) {
+                    // A click on the one it was, under the new one: he turns around.
+                    press(now[0])
+                    assertEquals(layer.dump(), "stand", pose())
+                    clicked = true
+                }
+            }
+            before = now
+            !(first !in windows() && "BentoBar snow ground" in titles() && step() == "still")
+        }
+        assertTrue("the one it was stayed while the new one came", both > 0)
+        assertTrue("and took a click", clicked)
+        assertEquals(1, windows().count { params(it).title == THOMAS })
+        assertEquals(0, fallbacks())
+    }
+
+    /**
+     * A window's frame listener (2.5.3's `FrameSync.surfaces`) is there for one frame only (the review's L2): asked for
+     * before the window is attached, it was put on the view's own observer, which is merged into the window's and dies at
+     * the attach, and stayed for the window's whole life, making a transaction at every frame.
+     */
+    @Test fun aWindowsFrameListenerGoesAfterItsFrame() {
+        val android = FrameSync.surfaces(main)
+        fun overlay() = WindowManager.LayoutParams(200, 100, TYPE_APPLICATION_OVERLAY, FLAG_NOT_TOUCHABLE or FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT)
+        fun listeners(v: View): Int {
+            val f = ViewTreeObserver::class.java.getDeclaredField("mOnPreDrawListeners").apply { isAccessible = true }
+            val list = f.get(v.viewTreeObserver) ?: return 0
+            return list.javaClass.getDeclaredMethod("size").apply { isAccessible = true }.invoke(list) as Int
+        }
+        val early = View(app)
+        val plain = View(app)
+        val later = View(app)
+        android.next(early, Runnable {})
+        for (v in listOf(early, plain, later)) wm.addView(v, overlay())
+        idle(100)
+        android.next(later, Runnable {})
+        repeat(3) {
+            for (v in listOf(early, plain, later)) v.invalidate()
+            idle(50)
+        }
+        assertEquals("asked before it was attached", listeners(plain), listeners(early))
+        assertEquals("asked while attached", listeners(plain), listeners(later))
+        for (v in listOf(early, plain, later)) wm.removeView(v)
     }
 
     /**
@@ -595,11 +677,12 @@ class HolidayLayerTest {
 
 /**
  * Android's `SurfaceSyncGroup` as far as a test's windows go, which commit nothing to a screen (2.5.3): a window's frame
- * is on the screen once it has drawn it, and a frame of several windows once each has. What each frame of several held,
- * by the windows' titles.
+ * is on the screen once it has drawn it ([lateMs] after that), and a frame of several windows once each has. What each
+ * frame of several held, by the windows' titles; and the windows that have had a frame of their own on the screen.
  */
-private class DrawnSync(private val main: Handler) : FrameSync {
+private class DrawnSync(private val main: Handler, private val lateMs: Long = 0) : FrameSync {
     val groups = ArrayList<Set<String>>()
+    val shown = HashSet<View>()
 
     override fun group(): FrameSync.Group = object : FrameSync.Group {
         private val views = ArrayList<View>()
@@ -617,25 +700,24 @@ private class DrawnSync(private val main: Handler) : FrameSync {
     }
 
     override fun next(view: View, committed: Runnable) {
-        drawn(listOf(view), committed)
+        drawn(listOf(view), Runnable { shown += view; committed.run() }, lateMs)
         view.invalidate()
     }
 
-    /** [done] once each of [views] has drawn a frame from now on. */
-    private fun drawn(views: List<View>, done: Runnable) {
+    /** [done] once each of [views] has drawn a frame from now on, and [after] ms more. */
+    private fun drawn(views: List<View>, done: Runnable, after: Long = 0) {
         var left = views.size
         for (v in views) {
-            val observer = v.viewTreeObserver
-            observer.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+            v.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
                 private var heard = false
 
                 override fun onDraw() {
                     if (heard) return
                     heard = true
                     val self = this
-                    // Not from inside its own call.
-                    main.post { if (observer.isAlive) observer.removeOnDrawListener(self) }
-                    if (--left == 0) main.post(done)
+                    // Not from inside its own call; from the window's observer, which one from before the attach was merged into.
+                    main.post { v.viewTreeObserver.let { if (it.isAlive) it.removeOnDrawListener(self) } }
+                    if (--left == 0) main.postDelayed(done, after)
                 }
             })
         }

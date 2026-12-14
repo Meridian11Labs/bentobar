@@ -165,9 +165,12 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     commit of an empty transaction in it says the frame is on the screen; a test gives its own, since Robolectric commits
     nothing): `Steps` asks for the swap (`swap`, `hold`) and hears of its commit (`committed`), and takes him only to a
     window that has shown a frame of its own (`Pane.shown`), since a new window's first frame is the window manager's.
-    Where that can't be had within `Steps.WAIT_MS` it is 2.5.2's overlap (`Hold.BOTH`, `fallbacks`). Put up again over a
-    window added after it (a step of its own, `Steps.stack`) only while it stands still and that window is still up (not
-    for the band that comes for a step).
+    A swap waits until his window and each of the others he is in have shown a frame, whatever order their first frames
+    come in, and one the layer can't make yet is asked for again (`Steps.notYet`). Where that can't be had within
+    `Steps.WAIT_MS` it is 2.5.2's overlap (`Hold.BOTH`, `fallbacks`). Put up again over a window added after it that lies
+    over it (`HolidayLayerRules.covered`; a step of its own, `Steps.stack`) only while it stands still and that window is
+    still up (not for the band that comes for a step); the window it was stays, empty, and takes a click until the new
+    one has him (`oldThomas`).
     Busy (an act, sitting, napping, Santa on his way) he is the band's again, as in 2.5.0, and a click there reaches the
     app. Since it takes
     touches Android lists it, so `BarService.look` leaves it out of the window list by where the layer put it
