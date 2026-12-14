@@ -106,18 +106,30 @@ internal object HolidayGeometry {
     const val THOMAS_MARGIN_DP = 4f
 
     /**
+     * Thomas's own window reaches this much further ahead of him as he walks, in dp (2.5.2): it stands still while he walks
+     * into it, and steps after him about once a second (`HolidayLayerRules.Steps`), where it moved with every frame.
+     */
+    const val THOMAS_LEAD_DP = 32f
+
+    /**
      * Thomas's own window (2.5.1): his box with his feet at [x], [feetY] ([thomas]), [up] px more above his hat (a jump's
-     * whole height, while he jumps), grown by [THOMAS_MARGIN_DP] on every side and held inside [inside] (the screen below the
-     * status bar), its edges handed to [edges]; empty (no width or no height) when none of it is inside.
+     * whole height, while he jumps), grown by [THOMAS_MARGIN_DP] on every side, and by [THOMAS_LEAD_DP] more on the side
+     * [lead] says (1 to the right, -1 to the left, 0 none: the way he walks), held inside [inside] (the screen below the
+     * status bar), its edges handed to [edges]; empty (no width or no height) when none of it is inside. At an edge of
+     * [inside] the lead is cut, never his box: the window is not pushed back onto the screen for it.
      */
     inline fun <T> thomasWindow(
-        x: Float, feetY: Float, up: Float, density: Float, screenLeft: Int, top: Int, inside: Box, edges: (Int, Int, Int, Int) -> T,
+        x: Float, feetY: Float, up: Float, density: Float, screenLeft: Int, top: Int, inside: Box, lead: Int = 0,
+        edges: (Int, Int, Int, Int) -> T,
     ): T {
         val m = ceil(THOMAS_MARGIN_DP * density).toInt()
+        val ahead = ceil(THOMAS_LEAD_DP * density).toInt()
         val lift = ceil(up).toInt()
         return thomas(x, feetY, density, screenLeft, top) { l, t, r, b ->
-            val left = max(inside.left, l - m)
-            val right = max(left, min(inside.right, r + m))
+            val left = max(inside.left, l - m - if (lead < 0) ahead else 0)
+            // None of him inside: none, whatever of the lead would be.
+            val off = r + m <= inside.left || l - m >= inside.right
+            val right = if (off) left else max(left, min(inside.right, r + m + if (lead > 0) ahead else 0))
             val tp = max(inside.top, t - lift - m)
             val bottom = max(tp, min(inside.bottom, b + m))
             edges(left, tp, right, bottom)

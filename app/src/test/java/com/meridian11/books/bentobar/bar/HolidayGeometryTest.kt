@@ -233,6 +233,35 @@ class HolidayGeometryTest {
         assertEquals(Box(1158, 54 + 1462 - 70 - 22 - 6, 1242, 54 + 1462 + 12), own(1200f, 1462f, 1.5f, up = 22f))
     }
 
+    /**
+     * 2.5.2: as he walks, his window reaches 32 dp further, ahead of him (`lead`: 1 to the right, -1 to the left, 0 with
+     * none, as while he stands or jumps), so it can stand still while he walks into it. At the screen's edge the lead is
+     * cut, never his box: the window is not pushed back onto the screen for it.
+     */
+    @Test fun thomasWindowLeadsHimBy32dp() {
+        fun own(x: Float, lead: Int, density: Float = 1.5f, up: Float = 0f) =
+            HolidayGeometry.thomasWindow(x, 1462f, up, density, 0, 54, screen, lead) { l, t, r, b -> Box(l, t, r, b) }
+        val still = own(1200f, 0)
+        // 48 px at 1.5 px per dp, 96 at 3.
+        assertEquals(still.copy(right = still.right + 48), own(1200f, 1))
+        assertEquals(still.copy(left = still.left - 48), own(1200f, -1))
+        val big = own(1200f, 0, density = 3f)
+        assertEquals(big.copy(right = big.right + 96), own(1200f, 1, density = 3f))
+        // A jump's room above him, and a lead beside it where one is asked for.
+        val jump = own(1200f, 0, up = 22f)
+        assertEquals(still.top - 22, jump.top)
+        assertEquals(jump.copy(left = jump.left - 48), own(1200f, -1, up = 22f))
+        // At the edges the lead is cut and his box with its margin stays whole.
+        assertEquals(Box(2547 - 42, 54 + 1462 - 76, 2560, 54 + 1462 + 12), own(2547f, 1))
+        assertEquals(Box(2500 - 42, 54 + 1462 - 76, 2560, 54 + 1462 + 12), own(2500f, 1))
+        assertEquals(Box(0, 54 + 1462 - 76, 13 + 42, 54 + 1462 + 12), own(13f, -1))
+        assertEquals("part of the lead", Box(0, 54 + 1462 - 76, 80 + 42, 54 + 1462 + 12), own(80f, -1))
+        assertEquals("all of it", Box(100 - 42 - 48, 54 + 1462 - 76, 100 + 42, 54 + 1462 + 12), own(100f, -1))
+        // None of him on the screen: none, though the lead would reach onto it.
+        assertTrue(own(-50f, 1).width() <= 0)
+        assertTrue(own(2610f, -1).width() <= 0)
+    }
+
     /** Held inside the screen below the status bar: at the left edge, the right edge and the bottom, and off it, none. */
     @Test fun thomasWindowIsHeldInsideTheScreen() {
         val inside = g.confetti

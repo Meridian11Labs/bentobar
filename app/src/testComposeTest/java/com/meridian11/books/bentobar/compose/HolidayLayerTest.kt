@@ -133,8 +133,9 @@ class HolidayLayerTest {
         // Walking in past the left side's foot, where no click does anything yet, he is the band's, as in 2.5.0.
         assertEquals(setOf("BentoBar snow ground", "BentoBar lights"), titles())
         windows().forEach(::assertOverlay)
-        // On the ground beyond it, his own; the band goes once his own has drawn him.
+        // On the ground beyond it, his own; the band goes once his own has drawn him (and comes back only for a step).
         idle(2_000)
+        idleWhile(1_000) { step() != "still" }
         assertEquals(setOf(THOMAS, "BentoBar lights"), titles())
         windows().forEach(::assertOverlay)
         // Midnight (staged): the confetti's window is the only untouchable one while it flies, and his own lies over it.
@@ -142,6 +143,8 @@ class HolidayLayerTest {
         idle()
         assertEquals(setOf("BentoBar confetti", THOMAS), titles())
         windows().forEach(::assertOverlay)
+        // Put up again over it once it stands still.
+        idleWhile(1_000) { step() != "still" }
         idle(100)
         assertEquals("his own on top", THOMAS, params(windows().last()).title.toString())
         assertEquals(1, windows().count { params(it).title == THOMAS })
@@ -240,6 +243,7 @@ class HolidayLayerTest {
         HolidayChoices.update { it.copy(elf = true) }
         look()
         idle(3_000)
+        idleWhile(1_000) { step() != "still" }
         assertEquals("he walks in from the left", setOf(THOMAS), titles())
         assertFalse(goingHome())
         HolidayChoices.update { it.copy(elf = false) }
@@ -409,8 +413,14 @@ class HolidayLayerTest {
 
     private fun pokeable() = layer.dump().contains("pokeable=true")
 
+    /** His own window's step (`still`, `handing`, `moving`, `back`; `none` without one), how often it was moved, his pose. */
+    private fun step() = Regex("step=(\\w+)").find(layer.dump())!!.groupValues[1]
+    private fun moves() = Regex("moves=(\\d+)").find(layer.dump())!!.groupValues[1].toInt()
+    private fun pose() = Regex("visit=(\\w+)").find(layer.dump())!!.groupValues[1]
+
     /**
-     * Thomas walking on the ground has a window of his own around him, his box and 4 dp on every side, that takes a click:
+     * Thomas walking on the ground has a window of his own around him, his box, 4 dp on every side and 32 dp more ahead of
+     * him, that takes a click:
      * he turns around, then jumps (and takes no click mid-jump), then gets his shovel out. A drag, a hold and the mouse's
      * other button are nothing. The pointer over him is a hand while a click would do something. Busy with the shovel he
      * has no window of his own: the band draws him, and a click there reaches the app beneath.
@@ -423,7 +433,7 @@ class HolidayLayerTest {
         assertOverlay(v)
         val p = params(v)
         val density = app.resources.displayMetrics.density
-        assertEquals("his box, 72 board px wide, and 4 dp either side", ((72 + 2 * 4 * 1.5f) * density / 1.5f).roundToInt().toFloat(), p.width.toFloat(), 2f)
+        assertEquals("his box, 72 board px wide, 4 dp either side and 32 dp ahead", ((72 + 2 * 4 * 1.5f + 32 * 1.5f) * density / 1.5f).roundToInt().toFloat(), p.width.toFloat(), 2f)
         assertTrue(layer.dump(), layer.dump().contains("thomas=[${p.x},${p.y}][${p.x + p.width},${p.y + p.height}]"))
         assertTrue(layer.dump(), pokeable())
         assertEquals(PointerIcon.getSystemIcon(app, PointerIcon.TYPE_HAND), v.pointerIcon)
@@ -464,10 +474,12 @@ class HolidayLayerTest {
         HolidayChoices.update { it.copy(elf = true) }
         look()
         idle(2_000)
+        idleWhile(1_000) { step() != "still" }
         assertEquals(setOf(THOMAS), titles())
         HolidayChoices.update { it.copy(sides = true) }
-        // The sides come at once, the band once the first flake has fallen that far: each lies over his own when it comes.
-        idleWhile(60_000) { "BentoBar snow ground" !in titles() }
+        // The sides come at once, the band once the first flake has fallen that far (not only for a step of his: it stays
+        // while his window stands still): each lies over his own when it comes, and his is put up again once it stands still.
+        idleWhile(60_000) { !("BentoBar snow ground" in titles() && step() == "still") }
         idle(200)
         assertTrue("${titles()}", titles().containsAll(setOf("BentoBar snow left", "BentoBar snow right", "BentoBar snow ground", THOMAS)))
         assertEquals(THOMAS, params(windows().last()).title.toString())
@@ -479,5 +491,41 @@ class HolidayLayerTest {
         look()
         idle(100)
         assertEquals(THOMAS, params(windows().last()).title.toString())
+    }
+
+    /**
+     * 2.5.2, measured on the window manager: over 10 s of his walk his own window is moved (`updateViewLayout`) at most 12
+     * times, each a real change of its place, and stands still between; the band is up only while a step is under way.
+     * While he stands in his round it isn't moved at all.
+     */
+    @Test fun hisOwnWindowMovesInSteps() {
+        HolidayChoices.update { it.copy(elf = true) }
+        look()
+        idleWhile(10_000) { THOMAS !in titles() || step() != "still" }
+        val v = thomas()
+        val from = moves()
+        var changes = 0
+        var at = listOf(params(v).x, params(v).y, params(v).width, params(v).height)
+        // A step takes four frames at least, so looking at every frame sees each move. 10 s by the clock.
+        val start = SystemClock.uptimeMillis()
+        while (SystemClock.uptimeMillis() - start < 10_000) {
+            idle(10)
+            assertEquals("he walks all along", "walk", pose())
+            assertEquals("the same window", v, thomas())
+            val now = listOf(params(v).x, params(v).y, params(v).width, params(v).height)
+            if (now != at) changes++
+            at = now
+            if ("BentoBar snow ground" in titles()) assertTrue("the band only for a step", step() != "still")
+        }
+        val walked = moves() - from
+        assertEquals("each move a real change of its place, and each change a move", changes, walked)
+        assertTrue("$walked moves in 10 s", walked in 6..12)
+        // Standing in his round (after the right side and the walk back): none.
+        idleWhile(120_000) { pose() != "stand" }
+        idleWhile(1_000) { step() != "still" }
+        val stood = moves()
+        assertTrue(layer.dump(), pose() == "stand")
+        idleWhile(5_000) { pose() == "stand" }
+        assertEquals("no move while he stands", stood, moves())
     }
 }
