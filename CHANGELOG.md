@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.5.3 (2026-12-14)
+
+- **Thomas no longer flickers when his window steps after him or when you click him** (docs/design/2.5/thomas.md,
+  "2.5.3: a hand-over in one frame"). Each window's frames reach the screen on their own, so a hand-over of Thomas
+  between his own window and the ones he is in overlapped them for safety, and for two or three frames at each step of
+  his window (about once a second as he walks), and at each click, both drew him: at 0.8 each he went darker, with a
+  2 to 3 px ghost from two different frames. Now he changes hands in one frame of every window that is up, applied
+  together with Android's `SurfaceSyncGroup` (API 34, the minSdk; `FrameSync`), and only to a window that has shown a
+  frame of its own, since a new window's first frame is the window manager's to show: a window that comes for a step
+  (the band on bare ground) is up without him first, and his own window put up anew is up empty first. A step: the
+  others take him in one frame; once that is on the screen his window, empty, is moved; once it has shown a frame there
+  it takes him back in one frame with them; once that is on the screen a band that came for the step may go. Leaving
+  his window (busy, up a side, riding) is such a swap, then the window goes; a window added over his puts his up again
+  on top in a step of its own. Where a frame can't be had together (a window Android won't add, a frame or a commit
+  not heard of within 0.5 s) it is 2.5.2's overlap, so he is never lost and nothing waits for ever. The pure part is
+  `HolidayLayerRules.Steps` (`hold`, `swap`, `committed`), and `HolidayLayerRulesTest` runs it on a screen that shows
+  each window's frames one to three frames late: exactly one window shows him in every frame. `./bento debug
+  holiday-layer` adds `synced=` and `fallbacks=`. A turn's stand that a jump cut short no longer keeps his window up
+  through the shovel a third quick click brings. Nothing else changes for a person.
+
 ## 2.5.2 (2026-12-13)
 
 - **Thomas's window moves in steps: far less work for the system while he walks** (docs/design/2.5/thomas.md, "2.5.2:

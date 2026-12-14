@@ -282,6 +282,10 @@ learned the hard way" says why. Run it again on every new draft.
   comes for the step and goes) and with snow in the band; nor as he walks with the taskbar shown and auto-hidden, as he
   climbs a side and comes down again, as he jumps, as he turns at a click, as he starts an act and ends it (handed to
   the band and back), and as the band's window comes when the first flake reaches it (he stays in front of the drift).
+  No doubled and no missing frame at any of those (2.5.3): a recording of the screen at 60 frames a second, his outline
+  measured in each frame, shows him exactly once, never darker and never with a second pompom, through walking steps,
+  a turn, a jump and a shovel; `holiday-layer`'s `synced=` goes up by two a step and `fallbacks=` stays at 0 (a
+  fallback is 2.5.2's overlap: a hand-over that could not be had in one frame).
   `./bento debug windows` lists "BentoBar Thomas" while he walks and the bar stays as it was (no effect hides for it as
   if a panel were open); `./bento debug holiday-layer` gives `thomas=` and `pokeable=`; `./bento debug holiday poke`
   clicks him. Where he

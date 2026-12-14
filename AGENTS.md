@@ -159,9 +159,15 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
     (`Visit.poke`). It moves in steps (2.5.2, `HolidayLayerRules.Steps`), never with every frame: a move is a relayout and
     a new window list for every accessibility service, which cost system_server a quarter of a core when it followed
     him. It stands still while his box and margin are inside it and steps when they would leave it or he walks the other
-    way, about once a second, never while he stands; at a step he is handed to the windows he is in, it draws nothing
-    of him before it is moved and until it has drawn a frame there, then he is handed back. Put up again over a window
-    added after it only while it stands still and that window is still up (not for the band that comes for a step).
+    way, about once a second, never while he stands; at a step he is handed to the windows he is in, it is moved empty,
+    and once it has shown a frame there he is handed back. Every hand-over (a step, leaving it, coming back to it) is
+    one frame of every window that is up, applied together (2.5.3, `FrameSync`: Android's `SurfaceSyncGroup`, and the
+    commit of an empty transaction in it says the frame is on the screen; a test gives its own, since Robolectric commits
+    nothing): `Steps` asks for the swap (`swap`, `hold`) and hears of its commit (`committed`), and takes him only to a
+    window that has shown a frame of its own (`Pane.shown`), since a new window's first frame is the window manager's.
+    Where that can't be had within `Steps.WAIT_MS` it is 2.5.2's overlap (`Hold.BOTH`, `fallbacks`). Put up again over a
+    window added after it (a step of its own, `Steps.stack`) only while it stands still and that window is still up (not
+    for the band that comes for a step).
     Busy (an act, sitting, napping, Santa on his way) he is the band's again, as in 2.5.0, and a click there reaches the
     app. Since it takes
     touches Android lists it, so `BarService.look` leaves it out of the window list by where the layer put it
@@ -582,7 +588,8 @@ Name no other company's app as a model or a comparison, in the app or anywhere h
   tricks, `asked`, `goingHome` and what runs), `holiday poke` (a click on Thomas: `turn`, `jump`, `shovel` or
   `nothing: why`), `holiday game` opens the hidden game's window (with BentoBar's service on), and `holiday-layer` (the layer's windows, frame rate and objects, in numbers: `visit=` Thomas's
   pose, `act=` and `home=` while he visits, else `none`; `thomas=` his own window's place or `down`, `step=` its step
-  (`still`, `handing`, `moving`, `back`, or `none`), `moves=` how often it was moved, `pokeable=`;
+  (`still`, `handing`, `moving`, `back`, `leaving`, or `none`), `moves=` how often it was moved, `synced=` how many
+  hand-overs were one frame of every window and `fallbacks=` how many were the overlap, `pokeable=`;
   `snowman=none|building|standing N%`); `sun stage evening|night|polar|nozone`; `progress stage
   morning|evening|yearend`; `breaks stage early|due`; `network stage wifi|ethernet|vpn|ipv6|offline` and `network off`
   (the Addresses section's rows; stage one before capturing the menu, so that no real address is in a picture). Each
