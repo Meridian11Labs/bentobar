@@ -308,7 +308,7 @@ build, `top`), against about 2% with him up a side, where he has no window of hi
   to the windows he is in (`Scene.elfInOthers`; the band comes for it if nothing else has it up), and his window draws
   him where it is until they have drawn him (`HolidayLayerRules.handed`, `HandBack`), then nothing; once it has drawn
   nothing it is moved, once; once it has drawn a frame where it is now it draws him again, and once it has drawn him
-  the others leave him out. In each frame one or the other draws him (`aStepNeverShowsHimDisplacedNorLosesHim`). A
+  the others leave him out. In each frame one or the other draws him (`aStepNeverShowsHimDisplacedNorLosesHim`; 2.5.3 makes it exactly one, below). A
   step takes four frames, 133 ms at 30 a second. What the board draws in front of him is drawn by the others too while
   his window draws nothing.
 - **A click** is taken all along: the window is where it is, and the poke is the visit's (`HolidayLayer.poke`), wherever
@@ -319,3 +319,71 @@ build, `top`), against about 2% with him up a side, where he has no window of hi
   window is still up (`above`), not for each step.
 - **Debug builds**: `holiday-layer` adds `step=` (`still`, `handing`, `moving`, `back`, or `none` without a window) and
   `moves=`, the window's moves since the layer started.
+
+## 2.5.3: a hand-over in one frame
+
+What the owner saw on a Googlebook with 2.5.2: "Thomas jumps a little when I click on him or in front of him". A
+recording of the emulator's screen at 60 frames a second, his outline measured in each frame, showed why: at every step
+of his window (about once a second while he walks, and at each click) he was drawn twice for 2 or 3 frames, twice a
+step: handing, the band and his own window both drew him until the band had; back, both until his own had. Each window
+is at 0.8, so he went darker, and the two copies came from different frames, a 2 to 3 px ghost (his hat's pompom
+twice). 2.5.1's hand-overs did the same (his window lingering after he left it for the shovel or a climb, and put up
+anew). The windows' frames reach the screen on their own, and the overlap was there so that no frame was blank. As
+built:
+
+- **One frame of every window** (`FrameSync`, in `HolidayLayer.kt`): Android's `SurfaceSyncGroup` (API 34, the minSdk).
+  Each window that is up is added with its `rootSurfaceControl` and a runnable that has it draw again, after the step's
+  rules have said who draws him; `markSyncReady` then applies their next frames in one transaction, with no overlap and
+  no gap. An empty `SurfaceControl.Transaction` added to the group with a listener for its commit says when that frame
+  is on the screen; there is no other callback. A window's own next frame is heard of the same way, by such a
+  transaction handed to `applyTransactionOnDraw` just before the frame is drawn (`FrameSync.next`).
+- **Only to a window that has shown a frame of its own** (`Pane.shown`, from its first frame and from its first after a
+  move): a new window's first frame is shown by the window manager, not by the group. So a window that comes for a
+  hand-over is up without him first: the band on bare ground for a step, his own window put up anew (also when a window
+  added over it puts it up again on top: `Steps.stack`, a step whose move is a new window). Every window in a swap must
+  have shown one: their first frames come in any order (the band and his window coming up together as the layer is shown
+  again, a side's window he rises into in a jump near its foot, one he steps into in the very frame of a swap), so a
+  swap is asked for only once his window and each of the others he is in have shown a frame (`Facts.ownShown`,
+  `Facts.othersShown`), and one the layer still can't make is asked for again in a later frame (`Steps.notYet`).
+- **Put up again on top** only for a window that lies over his (`HolidayLayerRules.covered`): the lights under the bar
+  or a side far from him leave it be, as a new window of his is a step and a new window list for every accessibility
+  service. The window it was stays meanwhile, drawing nothing, and takes a click on him until the new one has him
+  (`oldThomas`: Android passes a touch to a window only once it has shown a frame, so a click there would reach the app
+  beneath); it goes at `STILL`.
+- **A step** (`HolidayLayerRules.Steps`, pure; `Hold` says who draws him, `Swap` asks the layer for a swap, `committed`
+  tells the rules its frame is on the screen): once the windows he'll be in are up and have shown a frame
+  (`Facts.othersShown`, `HolidayLayerRules.ready`), they take him and his window lets go, in one frame (`HANDING`); once
+  that is committed his window, empty, is moved (`updateViewLayout`; nothing shows); once it has shown a frame at its new
+  place (`MOVING`, `Facts.ownShown`) it takes him back, in one frame with them (`BACK`); once that is committed it stands
+  (`STILL`), and a band that came only for the step may go. Leaving his window (busy, up a side, riding) is the same swap
+  to the others, then the window goes (`LEAVING`); coming back it is put up empty, shows a frame, and takes him in a
+  swap. The layer carries out what the rules say in the same frame (`HolidayLayer.swap`), and a commit runs the next
+  frame's rules at once.
+- **Never lost, never stuck**: where a window can't be added to the group (`add` returns false), or a window's frame, a
+  swap or its commit isn't had within `Steps.WAIT_MS` (0.5 s) of the hand-over's start, it is 2.5.2's overlap
+  (`Hold.BOTH`): both draw him until the one taking him has drawn a frame since, then the other lets go. A commit heard
+  only after that counts for nothing.
+- **Tests**: `HolidayLayerRulesTest` runs the rules on a model of the screen with each of the layer's windows on its own,
+  whose frames show one to three frames late, each window's in order, and a synced frame once the earlier ones of each
+  window in it have (`onAScreenThatShowsEachWindowLateHeIsInExactlyOneWindowInEveryFrame`, from 16 random starts and
+  with the others always later than his window and the other way round: exactly one of his window and the others shows
+  him in every frame, at 1.5 and 3 px per dp, his window never moves with him in it, no fallback, two synced hand-overs
+  a step at least; `hisWindowAndTheBandComingUpTogetherHandHimOverOnceBothHaveShown`,
+  `aJumpIntoASidesWindowWaitsForItsFirstFrame`, `aSwapTheLayerCantMakeYetIsAskedAgainAndOnlyLateTheOverlap`,
+  `onlyAWindowOverHisPutsHisUpAgain`); with
+  the swap refused, never committed or nothing heard, he is in one window at least in every frame and nothing waits
+  (`withoutASwapInOneFrameHeIsNeverLostAndNothingWaitsForEver`). Robolectric draws the windows but commits nothing, so
+  the Compose tests' `HolidayLayerTest` gives the layer a `FrameSync` that counts a frame as on the screen once its
+  window has drawn it: the steps, the click and the window on top run as on a device, every swap of a walk on bare
+  ground is of his window and the band, and none falls back; with Android's own sync there (`withAndroidsOwnSyncHereEachHandOverIsTheOverlapAndNothingWaits`)
+  every hand-over is the overlap, two a step, and nothing waits. With first frames shown 150 ms late, the window his own
+  was takes a click until the new one on top has him (`putUpAgainOnTopTheOneItWasTakesAClickUntilTheNewOneHasHim`); a
+  window's frame listener lives for one frame, also when asked for before the window was attached
+  (`aWindowsFrameListenerGoesAfterItsFrame`). That Android's group and its commit listener do what is
+  said above is the device's to show (docs/RELEASING.md: a recording, and `synced=` and `fallbacks=`).
+- **A turn's stand that a jump cut short** (`Elf.tricking`) kept his window up through the shovel a third quick click
+  brought, since an act doesn't run his round; it counts only while no act is on
+  (`thomasHasHisOwnWindowExactlyWhileAClickCanAct`).
+- **Unchanged**: the window steps about once a second while he walks and never while he stands, a click is taken
+  throughout, and a step costs the system one move. **Debug builds**: `holiday-layer` adds `synced=` and `fallbacks=`,
+  and `step=` can say `leaving`.

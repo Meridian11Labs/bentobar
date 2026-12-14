@@ -1,6 +1,7 @@
 package com.meridian11.books.bentobar.bar
 
 import com.meridian11.books.bentobar.bar.HolidayLayerRules.Scene
+import com.meridian11.books.bentobar.bar.HolidayLayerRules.Steps
 import com.meridian11.books.bentobar.bar.HolidayLayerRules.Wants
 import com.meridian11.books.bentobar.bar.HolidayLayerRules.Win
 import com.meridian11.books.bentobar.data.BarConfig
@@ -395,6 +396,18 @@ class HolidayLayerRulesTest {
 
     private fun Scene.thomasFrom(v: Visit?, geo: HolidayGeometry.Windows = g) = also { HolidayLayerRules.thomas(it, v, geo, screenLeft = 0) }
 
+    /**
+     * [thomasFrom], and then as the layer goes on once his own window, put up, has shown a frame: it takes him back in one
+     * frame with the others, and once that is on the screen it has him alone (2.5.3). Nothing of the visit moves meanwhile.
+     */
+    private fun Scene.stillFrom(v: Visit?, geo: HolidayGeometry.Windows = g) = also { s ->
+        val f = HolidayLayerRules.Steps.Facts().apply { ownShown = true; othersShown = true }
+        repeat(4) {
+            HolidayLayerRules.thomas(s, v, geo, 0, f)
+            if (s.steps.swap != HolidayLayerRules.Steps.Swap.NONE) s.steps.committed(s.swapped(true))
+        }
+    }
+
     private fun ownBox(s: Scene) = Box(s.ownLeft, s.ownTop, s.ownRight, s.ownBottom)
 
     /** Where each window that is up for [s] is on the screen: Thomas's own where the scene has it. */
@@ -402,8 +415,9 @@ class HolidayLayerRulesTest {
         up(s).associateWith { w -> if (w == Win.THOMAS) ownBox(s) else HolidayLayerRules.boxOf(w, g, s.lights) }
 
     /**
-     * On the ground Thomas has a window of his own, and once it has drawn him it is the only one that draws him: the band
-     * is not up for him. Until then the band draws him too, so he never blinks out as the new window comes.
+     * On the ground Thomas has a window of his own, and once it has him it is the only one that draws him: the band is not
+     * up for him. Until then (2.5.3: until it has shown a frame of its own and taken him in one frame with the band) the
+     * band draws him, so he never blinks out as the new window comes.
      */
     @Test fun thomasOnTheGroundIsInHisOwnWindowAlone() {
         val v = visitOnG()
@@ -413,7 +427,8 @@ class HolidayLayerRulesTest {
         assertFalse(s.ownShown)
         assertTrue("the band draws him until his own window has", s.elfInOthers)
         assertEquals(setOf(Win.THOMAS, Win.GROUND), up(s))
-        s.ownShown = true
+        s.stillFrom(v)
+        assertTrue(s.ownShown)
         assertFalse(s.elfInOthers)
         assertEquals(setOf(Win.THOMAS), up(s))
         assertEquals("he walks", 30, fps(s))
@@ -424,7 +439,7 @@ class HolidayLayerRulesTest {
         assertEquals(emptySet<Win>(), up(scene { shows = false }.thomasFrom(v)))
         assertEquals(emptySet<Win>(), up(scene { access = false }.thomasFrom(v)))
         // Confetti: the one untouchable window, and his own over it.
-        assertEquals(setOf(Win.THOMAS, Win.CONFETTI), up(scene { confetti = true }.thomasFrom(v).apply { ownShown = true }))
+        assertEquals(setOf(Win.THOMAS, Win.CONFETTI), up(scene { confetti = true }.stillFrom(v)))
     }
 
     /** Up exactly while he is drawn on the ground: walking, standing, an act there, sitting, napping, jumping; never else. */
@@ -448,6 +463,10 @@ class HolidayLayerRulesTest {
         assertFalse("an act on the ground", own { v -> v.runUntil { it.elf.x > 600f }; v.stage(Act.SNOWMAN); v.runUntil { it.act != null } })
         assertFalse("a click's shovel", own { v ->
             v.runUntil { it.elf.x > 600f }; v.poke(); v.run(0.4f); v.poke(); v.run(0.7f); assertEquals(Poke.SHOVEL, v.poke())
+        })
+        assertFalse("the shovel three quick clicks bring, a turn's stand left over from the jump that cut it short", own { v ->
+            v.runUntil { it.elf.x > 600f }; v.poke(); v.step(frame); assertEquals(Poke.JUMP, v.poke())
+            v.runUntil { !it.elf.jumping }; assertEquals(Poke.SHOVEL, v.poke()); v.step(frame); assertTrue(v.elf.tricking)
         })
         assertFalse("sitting", own { v -> v.runUntil { it.elf.pose == Elf.Pose.SIT } })
         assertFalse("napping", own { v -> v.step(frame); v.elf.napNow(); v.step(frame) })
@@ -517,38 +536,187 @@ class HolidayLayerRulesTest {
         assertEquals(kotlin.math.ceil(v.elf.x + 36f).toInt() + 6 + 48, s.ownRight)
     }
 
-    // ---- 2.5.2: Thomas's own window moves in steps
+    // ---- 2.5.2: Thomas's own window moves in steps; 2.5.3: he changes hands in one frame of every window
 
     /**
-     * The layer's frames as far as Thomas's own window goes: each frame the visit moves on, the scene is filled in, his
-     * window is put where the steps say, and every window that is up draws once: his own draws him or nothing
-     * ([HolidayLayerRules.Steps.draws]), the others him while he is theirs ([Scene.elfInOthers]). What each drew, and where
-     * his window was moved, frame by frame.
+     * One window on a screen that shows each window's frames late (2.5.3): a frame drawn shows from the time it is given,
+     * and frames show in the order they were drawn; the screen shows the latest of them. [since]: the frame it was put up
+     * or moved (or put up anew) in: it has shown a frame where it stands once one drawn since is on the screen.
      */
-    private inner class Frames(val v: Visit, val geo: HolidayGeometry.Windows = g) {
+    private class OnScreen {
+        var up = false
+        var since = 0
+        /** The screen shows him in it. */
+        var shows = false
+            private set
+        private var shownUpTo = -1
+        /** When the latest frame drawn shows. */
+        var last = 0
+            private set
+        /** The frames on their way: when each shows, when it was drawn, and 1 with him in it. */
+        private val due = ArrayDeque<IntArray>()
+
+        fun draw(t: Int, him: Boolean, showsAt: Int) {
+            last = maxOf(last, showsAt)
+            due.addLast(intArrayOf(last, t, if (him) 1 else 0))
+        }
+
+        fun tick(t: Int) {
+            while (due.isNotEmpty() && due.first()[0] <= t) {
+                val d = due.removeFirst()
+                shows = d[2] == 1
+                shownUpTo = d[1]
+            }
+        }
+
+        val shown: Boolean get() = up && shownUpTo >= since
+    }
+
+    /**
+     * The layer's frames as far as Thomas goes, on a screen that shows each window's frames late ([OnScreen]): each by a
+     * lag of its own, 1 to 3 frames ([lagged]; else 2 for every window; [lagOf] sets one window's, his own being
+     * [Win.THOMAS]), except the frames of a swap made in one frame of all that have shown a frame of their own, which show
+     * together 1 to 3 frames on (or once the earlier frames of each have, as a window's frames are applied in order), when
+     * its commit is heard ([commits]: or never). Each of the others (the sides, the band) is a window of its own, up as
+     * [HolidayLayerRules.up] says. Each frame the visit moves on, the layer fills in the scene from what it has heard
+     * ([heard]: or nothing of a window's frame on the screen), puts his window where the steps say, makes the swap they ask
+     * for as the layer does ([adds]: or Android won't have it; a window he is in that has shown no frame yet leaves it for
+     * a later frame), and every window that is up draws once: his own draws him or nothing ([HolidayLayerRules.Steps.draws]),
+     * each of the others him while he is theirs ([Scene.elfInOthers]) and in it. What each drew, and what the screen
+     * showed, frame by frame: him in his own window, in the others (in one of them at least), or both.
+     */
+    private inner class Frames(
+        val v: Visit,
+        val geo: HolidayGeometry.Windows = g,
+        val commits: Boolean = true,
+        val adds: Boolean = true,
+        val heard: Boolean = true,
+        val lagged: Boolean = true,
+        seed: Int = 1,
+        val lagOf: (Win) -> Int? = { null },
+    ) {
         val s = Scene().apply { access = true; shows = true }
-        /** His window drew him in that frame; the others did; his window was moved in it. */
+        private val facts = Steps.Facts()
+        private val random = Random(seed)
+        /** His window drew him in that frame; the others did; his window was moved (or put up anew) in it. */
         val own = ArrayList<Boolean>()
         val others = ArrayList<Boolean>()
         val moved = ArrayList<Boolean>()
         /** Where his window was in each frame; null: none. */
         val at = ArrayList<Box?>()
+        /** In how many of his window and the others the screen showed him as each frame began; and whether his own was one. */
+        val seen = ArrayList<Int>()
+        val ownSeen = ArrayList<Boolean>()
+        /** Each frame's step as the layer left it, for a failure's message. */
+        val steps = ArrayList<String>()
+        /** The windows up in each frame, his own included. */
+        val ups = ArrayList<Set<Win>>()
+        private val mine = OnScreen()
+        private val wins = java.util.EnumMap<Win, OnScreen>(Win::class.java).apply {
+            for (w in Win.entries) if (w != Win.THOMAS) put(w, OnScreen())
+        }
+        private var before: Set<Win> = emptySet()
+        /** A window put up after his own lies over it. */
+        var covered = false
+        private var t = 0
         private var drew = 0
-        private var handed = false
+        private var handedAt = Int.MAX_VALUE
+        private var pending = 0
+        private var commitAt = 0
+
+        private fun lag(w: Win) = lagOf(w) ?: if (lagged) 1 + random.nextInt(3) else 2
+
+        private fun shown(w: Win) = heard && (if (w == Win.THOMAS) mine.shown else wins.getValue(w).shown)
 
         fun frame() {
             v.step(frame)
-            HolidayLayerRules.thomas(s, v, geo, 0, drew, handed)
-            // Without a window of his own the layer takes it down (after a frame or so, as it lingers).
-            if (!s.own) s.steps.gone()
+            t++
+            // The screen as this frame begins, and what the layer hears of it.
+            mine.tick(t)
+            for (o in wins.values) o.tick(t)
+            seen += (if (mine.shows) 1 else 0) + (if (wins.values.any { it.shows }) 1 else 0)
+            ownSeen += mine.shows
+            if (pending != 0 && t >= commitAt) {
+                if (commits) s.steps.committed(pending)
+                pending = 0
+            }
+            facts.now = t * 1000L / 30
+            facts.drew = drew
+            facts.handed = handedAt < t
+            facts.othersShown = HolidayLayerRules.ready(s, geo, before, wins.keys.filterTo(HashSet()) { shown(it) })
+            facts.ownShown = shown(Win.THOMAS)
+            facts.covered = covered
+            val inOthers = s.elfInOthers
+            val stack = s.steps.stack
+            HolidayLayerRules.thomas(s, v, geo, 0, facts)
+            val up = HolidayLayerRules.up(s, geo)
+            // His window up where the steps say, moved, put up anew on top, or gone; each of the others up or not.
             val place = if (s.own) ownBox(s) else null
-            moved += place != null && at.lastOrNull() != null && place != at.last()
+            val last = at.lastOrNull()
+            val move = place != null && last != null && (place != last || s.steps.stack != stack)
+            if (place != null && !mine.up) {
+                mine.up = true
+                mine.since = t
+            } else if (move) mine.since = t
+            else if (place == null && mine.up) {
+                mine.up = false
+                mine.draw(t, false, t + lag(Win.THOMAS))
+            }
+            for ((w, o) in wins) {
+                if (w in up && !o.up) {
+                    o.up = true
+                    o.since = t
+                } else if (w !in up && o.up) {
+                    o.up = false
+                    o.draw(t, false, t + lag(w))
+                }
+            }
+            // The swap asked for, as the layer makes it: the next frame of every window that has shown one of its own,
+            // shown together; not yet while one he is in hasn't; where Android won't have it, the overlap.
+            var together = -1
+            val group = HashSet<Win>()
+            if (s.steps.swap != Steps.Swap.NONE) {
+                val lightsUp = Win.LIGHTS in up
+                val ready = shown(Win.THOMAS) && up.all { w ->
+                    w == Win.THOMAS || !s.thomasIn(HolidayLayerRules.boxOf(w, geo, lightsUp)) || shown(w)
+                }
+                if (!adds) s.swapped(false)
+                else if (!ready) s.steps.notYet()
+                else {
+                    val id = s.swapped(true)
+                    for (w in up) if (w != Win.THOMAS && shown(w)) group += w
+                    // A window's frames are applied in order: one transaction for all waits for each one's earlier frames.
+                    pending = id
+                    commitAt = maxOf(t + 1 + random.nextInt(3), mine.last, group.maxOfOrNull { wins.getValue(it).last } ?: 0)
+                    together = commitAt
+                }
+            }
+            if (!inOthers && s.elfInOthers) handedAt = t
+            if (inOthers && !s.elfInOthers) handedAt = Int.MAX_VALUE
+            val ownDraws = s.own && s.steps.draws
+            if (mine.up) {
+                mine.draw(t, ownDraws, if (together >= 0) together else t + lag(Win.THOMAS))
+                drew++
+            }
+            var othersDraw = false
+            for ((w, o) in wins) if (o.up) {
+                val him = s.elfInOthers && s.thomasIn(HolidayLayerRules.boxOf(w, geo, Win.LIGHTS in up))
+                othersDraw = othersDraw || him
+                o.draw(t, him, if (together >= 0 && w in group) together else t + lag(w))
+            }
+            own += ownDraws
+            others += othersDraw
+            moved += move
             at += place
-            own += place != null && s.steps.draws
-            if (place != null) drew++
-            others += s.elfInOthers
-            // A window drew him in this frame, so by the next he is handed over to it.
-            handed = s.elfInOthers
+            ups += up.toSet()
+            before = up.toSet()
+            steps += "${s.steps.phase} ${s.steps.hold}${if (together >= 0) " swap" else ""} ${up.joinToString(",") { it.name.lowercase() }}"
+        }
+
+        /** The steps around frame [i], from the first the screen showed him in, for a failure's message. */
+        fun around(i: Int): String {
+            val k = i + seen.indexOfFirst { it > 0 }.coerceAtLeast(0)
+            return (maxOf(0, k - 6)..minOf(steps.size - 1, k + 2)).joinToString("; ") { "$it: ${seen[it]} ${steps[it]}" }
         }
 
         fun run(seconds: Float) = repeat(kotlin.math.round(seconds / frame).toInt()) { frame() }
@@ -562,90 +730,347 @@ class HolidayLayerRulesTest {
             }
         }
 
-        fun still() = runUntil(2f) { s.steps.phase == HolidayLayerRules.Steps.Phase.STILL }
+        fun still() = runUntil(3f) { s.steps.placed && s.steps.phase == Steps.Phase.STILL }
+
+        /** A click on him as soon as one does something: what he did. */
+        fun poke(): Poke {
+            runUntil(60f) { v.pokeable }
+            return v.poke()!!
+        }
+
+        /** Half a minute of his round: walks and steps, a turn, a jump, the shovel, and his window back after it. */
+        fun round() {
+            run(3f)
+            assertEquals(Poke.TURN, poke())
+            run(3f)
+            assertEquals(Poke.JUMP, poke())
+            run(3f)
+            assertEquals(Poke.SHOVEL, poke())
+            run(1f)
+            assertFalse("busy, he has none of his own", s.own)
+            runUntil(60f) { s.steps.placed && s.steps.phase == Steps.Phase.STILL }
+            run(20f)
+        }
+
+        /** From the first frame the screen showed him in: in how many windows, frame by frame. */
+        val shownIn: List<Int> get() = seen.drop(seen.indexOfFirst { it > 0 }.coerceAtLeast(0))
 
         val moves: Int get() = moved.count { it }
     }
 
+    /** A step's window: his box [l] to [r] (50 high), and 50 more ahead of him while he walks that way ([lead]). */
+    private fun Steps.at(l: Int, r: Int, lead: Int) {
+        need(l, 0, r, 50)
+        want(if (lead < 0) l - 50 else l, 0, if (lead > 0) r + 50 else r, 50)
+    }
+
+    private fun Steps.place() = Box(left, top, right, bottom)
+
+    /** A frame for [Steps] alone: 33 ms and one frame of its window on, as [f] says otherwise. */
+    private fun Steps.frame(f: Steps.Facts, way: Int = 1, wanted: Boolean = true) {
+        f.now += 33
+        f.drew++
+        follow(wanted, way, f)
+    }
+
     /**
-     * The step itself, frame by frame (2.5.2): his window stands still while his box and its margin are inside it and the
-     * lead is ahead of him; once they would leave it he is handed to the windows he is in, and his window draws him until
-     * they have drawn him, then nothing; once it has drawn nothing it is moved, once, to his box and the lead ahead; once it
-     * has drawn a frame there it draws him again, and once it has drawn him the others leave him out.
+     * The step itself, call by call (2.5.2, with 2.5.3's hand-overs): put up, it is up empty, the others having him, and
+     * takes him in one frame with them once it and each of them have shown a frame of their own (the review's M1: their
+     * first frames come in any order); once that is on the screen it has him alone.
+     * It stands still while his box and its margin are inside it and the lead is ahead of him; once they would leave it,
+     * the windows he is in come up for him without him, and once they have shown a frame of their own he is swapped to
+     * them in one frame; once that is on the screen it is moved, once, to his box and the lead ahead; once it has shown a
+     * frame there he is swapped back in one frame; once that is on the screen, still.
      */
-    @Test fun aStepHandsHimOverMovesOnceAndHandsHimBack() {
-        val st = HolidayLayerRules.Steps()
-        fun place() = Box(st.left, st.top, st.right, st.bottom)
-        fun at(l: Int, r: Int, lead: Int) {
-            st.need(l, 0, r, 50)
-            st.want(if (lead < 0) l - 50 else l, 0, if (lead > 0) r + 50 else r, 50)
-        }
-        // Put up walking right: at his box and the lead, drawing him; the others too until it has drawn.
-        at(100, 200, 1)
-        st.follow(1, drew = 0, handed = false)
-        assertEquals(Box(100, 0, 250, 50), place())
-        assertEquals(HolidayLayerRules.Steps.Phase.BACK, st.phase)
-        assertTrue(st.draws)
-        assertFalse(st.shown)
-        st.follow(1, drew = 0, handed = false)
-        assertFalse("it has not drawn yet", st.shown)
-        st.follow(1, drew = 1, handed = false)
-        assertTrue(st.shown)
-        // He walks into the lead: it stands still.
-        at(140, 240, 1)
-        st.follow(1, drew = 2, handed = false)
-        assertEquals(HolidayLayerRules.Steps.Phase.STILL, st.phase)
-        assertEquals(Box(100, 0, 250, 50), place())
-        at(150, 250, 1)
-        st.follow(1, drew = 3, handed = false)
-        assertEquals("all of him still inside", HolidayLayerRules.Steps.Phase.STILL, st.phase)
-        // A pixel more and he would leave it: he is handed over, and his window still draws him where it is.
-        at(151, 251, 1)
-        st.follow(1, drew = 4, handed = false)
-        assertEquals(HolidayLayerRules.Steps.Phase.HANDING, st.phase)
-        assertFalse(st.shown)
-        assertTrue(st.draws)
-        at(152, 252, 1)
-        st.follow(1, drew = 5, handed = false)
-        assertTrue("the others have not drawn him yet", st.draws)
-        st.follow(1, drew = 6, handed = true)
-        assertFalse("they have: it draws nothing", st.draws)
-        assertEquals(Box(100, 0, 250, 50), place())
-        st.follow(1, drew = 6, handed = true)
-        assertEquals("not moved before it has drawn nothing", Box(100, 0, 250, 50), place())
-        at(153, 253, 1)
-        st.follow(1, drew = 7, handed = true)
-        assertEquals(HolidayLayerRules.Steps.Phase.MOVING, st.phase)
-        assertEquals("moved once, to his box and the lead now", Box(153, 0, 303, 50), place())
-        assertEquals(1, st.moves)
+    @Test fun aStepHandsHimOverInOneFrameMovesOnceAndHandsHimBack() {
+        val st = Steps()
+        val f = Steps.Facts()
+        st.at(100, 200, 1)
+        st.frame(f)
+        assertTrue(st.placed)
+        assertEquals("put up at his box and the lead", Box(100, 0, 250, 50), st.place())
+        assertEquals(Steps.Phase.MOVING, st.phase)
+        assertEquals("empty: the others have him", Steps.Hold.OTHERS, st.hold)
         assertFalse(st.draws)
-        st.follow(1, drew = 7, handed = true)
-        assertFalse("nothing until it has drawn a frame where it is now", st.draws)
-        st.follow(1, drew = 8, handed = true)
-        assertEquals(HolidayLayerRules.Steps.Phase.BACK, st.phase)
+        assertTrue("they are up for him", st.handing)
+        st.frame(f)
+        assertEquals("nothing until it has shown a frame of its own", Steps.Swap.NONE, st.swap)
+        f.ownShown = true
+        st.frame(f)
+        assertEquals("nor until the others have", Steps.Swap.NONE, st.swap)
+        assertEquals(Steps.Phase.MOVING, st.phase)
+        f.ownShown = false
+        f.othersShown = true
+        st.frame(f)
+        assertEquals("nor with only they", Steps.Swap.NONE, st.swap)
+        f.ownShown = true
+        st.frame(f)
+        assertEquals(Steps.Phase.BACK, st.phase)
+        assertEquals("then he is swapped to it in one frame", Steps.Swap.TO_OWN, st.swap)
+        assertEquals(Steps.Hold.OTHERS, st.hold)
+        val id = st.swapped(true)
+        assertEquals("from that frame it has him and the others don't", Steps.Hold.OWN, st.hold)
         assertTrue(st.draws)
-        assertFalse("the others draw him until it has", st.shown)
-        st.follow(1, drew = 9, handed = true)
         assertTrue(st.shown)
+        assertTrue("they stay up until it is on the screen", st.handing)
+        st.frame(f)
+        assertEquals(Steps.Phase.BACK, st.phase)
+        st.committed(id)
+        st.frame(f)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        assertFalse(st.handing)
+        assertEquals(1, st.synced)
+        // He walks into the lead: it stands still.
+        st.at(150, 250, 1)
+        st.frame(f)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        // A pixel more and he would leave it: the windows he is in come up for him, without him yet.
+        f.othersShown = false
+        st.at(151, 251, 1)
+        st.frame(f)
+        assertEquals(Steps.Phase.HANDING, st.phase)
+        assertEquals(Steps.Hold.OWN, st.hold)
+        assertTrue(st.handing)
+        assertEquals(Steps.Swap.NONE, st.swap)
+        st.at(152, 252, 1)
+        st.frame(f)
+        assertEquals("not before they have shown a frame of their own", Steps.Swap.NONE, st.swap)
+        f.othersShown = true
+        st.at(153, 253, 1)
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OTHERS, st.swap)
+        val id2 = st.swapped(true)
+        assertEquals(Steps.Hold.OTHERS, st.hold)
+        assertFalse(st.draws)
+        st.at(154, 254, 1)
+        st.frame(f)
+        assertEquals("not moved before that frame is on the screen", Box(100, 0, 250, 50), st.place())
+        st.committed(id2)
+        st.at(155, 255, 1)
+        st.frame(f)
+        assertEquals(Steps.Phase.MOVING, st.phase)
+        assertEquals("moved once, to his box and the lead now", Box(155, 0, 305, 50), st.place())
+        assertEquals(1, st.moves)
+        // Moved, it has shown no frame there yet.
+        f.ownShown = false
+        st.at(156, 256, 1)
+        st.frame(f)
+        assertEquals(Steps.Swap.NONE, st.swap)
+        assertFalse(st.draws)
+        f.ownShown = true
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OWN, st.swap)
+        st.committed(st.swapped(true))
+        st.frame(f)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        assertEquals(3, st.synced)
+        assertEquals(0, st.fallbacks)
         assertEquals(1, st.moves)
         // He stands, and turns: no lead is asked for, and it stands still.
-        st.follow(0, drew = 10, handed = false)
-        assertEquals(HolidayLayerRules.Steps.Phase.STILL, st.phase)
+        st.frame(f, way = 0)
+        assertEquals(Steps.Phase.STILL, st.phase)
         // He walks the other way, his lead behind him: a step, though all of him is inside.
-        at(160, 260, -1)
-        st.follow(-1, drew = 11, handed = false)
-        assertEquals(HolidayLayerRules.Steps.Phase.HANDING, st.phase)
-        st.follow(-1, drew = 12, handed = true)
-        st.follow(-1, drew = 13, handed = true)
-        assertEquals(Box(110, 0, 260, 50), place())
+        st.at(160, 260, -1)
+        st.frame(f, way = -1)
+        assertEquals(Steps.Phase.HANDING, st.phase)
+        st.frame(f, way = -1)
+        st.committed(st.swapped(true))
+        st.frame(f, way = -1)
+        assertEquals(Box(110, 0, 260, 50), st.place())
         assertEquals(-1, st.lead)
-        // Gone: put up again where he is.
+        // Gone: put up again where he is, and that is no move.
         st.gone()
         assertFalse(st.placed)
-        at(400, 500, 0)
-        st.follow(0, drew = 14, handed = false)
-        assertEquals(Box(400, 0, 500, 50), place())
-        assertEquals("putting it up is no move", 2, st.moves)
+        st.at(400, 500, 0)
+        st.frame(f, way = 0)
+        assertEquals(Box(400, 0, 500, 50), st.place())
+        assertEquals(2, st.moves)
+    }
+
+    /**
+     * Where a swap in one frame can't be had it is 2.5.2's overlap, and counted (2.5.3): Android won't have a window in it,
+     * its frame is never heard of on the screen, the others or his own window show no frame of their own within half a
+     * second, or the layer doesn't answer. Both draw him until the one taking him has drawn him, so he is never lost, and
+     * the step goes on to its end: nothing waits for ever.
+     */
+    @Test fun aSwapThatCantBeHadInOneFrameIsTheOverlap() {
+        val st = Steps()
+        val f = Steps.Facts().apply { ownShown = true; othersShown = true }
+        st.at(100, 200, 1)
+        st.frame(f)
+        st.frame(f)
+        st.committed(st.swapped(true))
+        st.frame(f)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        // Android won't have a window in it: both draw him until the others have drawn him; it is moved once it has drawn
+        // a frame without him.
+        st.at(151, 251, 1)
+        st.frame(f)
+        f.othersShown = true
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OTHERS, st.swap)
+        assertEquals(0, st.swapped(false))
+        assertEquals(Steps.Hold.BOTH, st.hold)
+        assertTrue(st.draws)
+        assertFalse(st.shown)
+        assertEquals(1, st.fallbacks)
+        st.frame(f)
+        assertEquals("until the others have drawn him", Steps.Hold.BOTH, st.hold)
+        f.handed = true
+        st.frame(f)
+        assertEquals(Steps.Hold.OTHERS, st.hold)
+        assertEquals("not moved before it has drawn a frame without him", 0, st.moves)
+        st.frame(f)
+        assertEquals(1, st.moves)
+        assertEquals(Steps.Phase.MOVING, st.phase)
+        f.handed = false
+        // The swap back's frame is never heard of on the screen: half a second on, both draw him; once it has drawn him, still.
+        f.ownShown = false
+        st.frame(f)
+        f.ownShown = true
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OWN, st.swap)
+        assertTrue(st.swapped(true) != 0)
+        st.frame(f)
+        assertEquals(Steps.Hold.OWN, st.hold)
+        f.now += Steps.WAIT_MS
+        st.frame(f)
+        assertEquals(Steps.Hold.BOTH, st.hold)
+        assertEquals(2, st.fallbacks)
+        st.frame(f)
+        assertEquals(Steps.Hold.OWN, st.hold)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        // The others show no frame of their own: half a second on, the overlap.
+        f.othersShown = false
+        st.at(400, 500, 1)
+        st.frame(f)
+        assertEquals(Steps.Phase.HANDING, st.phase)
+        st.frame(f)
+        assertEquals(Steps.Hold.OWN, st.hold)
+        f.now += Steps.WAIT_MS
+        st.frame(f)
+        assertEquals(Steps.Hold.BOTH, st.hold)
+        assertEquals(3, st.fallbacks)
+        f.handed = true
+        st.frame(f)
+        st.frame(f)
+        assertEquals(2, st.moves)
+        f.handed = false
+        // Its own frame where it stands now is never heard of: half a second on, once it has drawn one, back by the overlap.
+        f.ownShown = false
+        st.frame(f)
+        assertEquals(Steps.Phase.MOVING, st.phase)
+        f.now += Steps.WAIT_MS
+        st.frame(f)
+        assertEquals(Steps.Phase.BACK, st.phase)
+        assertEquals(Steps.Hold.BOTH, st.hold)
+        assertEquals(4, st.fallbacks)
+        st.frame(f)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        assertEquals(Steps.Hold.OWN, st.hold)
+        // A swap asked for and not answered: none was made, and the next frame takes it as refused.
+        f.ownShown = true
+        f.othersShown = true
+        st.at(551, 651, 1)
+        st.frame(f)
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OTHERS, st.swap)
+        st.frame(f)
+        assertEquals(Steps.Swap.NONE, st.swap)
+        assertEquals(Steps.Hold.BOTH, st.hold)
+        assertEquals(5, st.fallbacks)
+        assertEquals("only the first swap back was had in one frame", 1, st.synced)
+    }
+
+    /**
+     * Busy, up a side or off with Santa, he leaves his own window (2.5.3): it stays where it is, with him in it, until the
+     * windows he is in are up for him and have shown a frame of their own; they take him in one frame with it letting go,
+     * and once that is on the screen it goes. Back on his feet before anything changed hands, it stays. Gone (no visit),
+     * it goes at once.
+     */
+    @Test fun heLeavesHisWindowInOneFrameAndThenItGoes() {
+        val v = visitOnG()
+        v.runUntil { it.elf.x > 600f }
+        val s = scene().stillFrom(v)
+        assertTrue(s.ownShown)
+        val box = ownBox(s)
+        assertEquals(Poke.TURN, v.poke())
+        v.run(1f)
+        assertEquals(Poke.JUMP, v.poke())
+        v.run(1f)
+        assertEquals(Poke.SHOVEL, v.poke())
+        v.step(frame)
+        assertFalse("busy", v.pokeable)
+        val f = Steps.Facts().apply { ownShown = true }
+        HolidayLayerRules.thomas(s, v, g, 0, f)
+        assertEquals(Steps.Phase.LEAVING, s.steps.phase)
+        assertTrue("it stays where it was", s.own)
+        assertEquals(box, ownBox(s))
+        assertTrue("with him in it", s.ownShown && s.steps.draws)
+        assertFalse(s.elfInOthers)
+        assertEquals("the band comes up for him, without him", setOf(Win.THOMAS, Win.GROUND), up(s))
+        HolidayLayerRules.thomas(s, v, g, 0, f)
+        assertEquals("not before it has shown a frame of its own", Steps.Swap.NONE, s.steps.swap)
+        f.othersShown = true
+        HolidayLayerRules.thomas(s, v, g, 0, f)
+        assertEquals(Steps.Swap.TO_OTHERS, s.steps.swap)
+        val id = s.swapped(true)
+        assertTrue(s.elfInOthers)
+        assertFalse(s.steps.draws)
+        HolidayLayerRules.thomas(s, v, g, 0, f)
+        assertTrue("up until that frame is on the screen", s.own)
+        s.steps.committed(id)
+        HolidayLayerRules.thomas(s, v, g, 0, f)
+        assertFalse("then it goes", s.own)
+        assertTrue(s.elfInOthers)
+        assertEquals(setOf(Win.GROUND), up(s))
+        assertEquals(0, s.steps.fallbacks)
+
+        // Back on his feet before anything changed hands: it stays as it was.
+        val st = Steps()
+        val sf = Steps.Facts().apply { ownShown = true; othersShown = true }
+        st.at(100, 200, 1)
+        st.frame(sf)
+        st.frame(sf)
+        st.committed(st.swapped(true))
+        st.frame(sf)
+        st.frame(sf, wanted = false)
+        assertEquals(Steps.Phase.LEAVING, st.phase)
+        st.frame(sf)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        assertEquals(Steps.Hold.OWN, st.hold)
+        // Gone: nobody to hand over, it goes at once.
+        val gone = scene().stillFrom(v.apply { runUntil(300f) { it.pokeable } })
+        assertTrue(gone.own)
+        HolidayLayerRules.thomas(gone, null, g, 0)
+        assertFalse(gone.own)
+        assertFalse(gone.steps.placed)
+    }
+
+    /**
+     * A window put up after his own lies over it, and would draw what is behind him over him (2.5.3): in a step, the others
+     * take him, it goes and is put up anew on top ([Steps.stack]), empty, and takes him back once it has shown a frame;
+     * never two windows of his, and no move.
+     */
+    @Test fun aWindowOverHisPutsHisUpAgainOnTopInAStep() {
+        val v = visitOnG()
+        v.runUntil { it.elf.x > 600f }
+        val f = Frames(v)
+        f.still()
+        val stack = f.s.steps.stack
+        val moves = f.s.steps.moves
+        val from = f.seen.size
+        f.covered = true
+        f.frame()
+        assertEquals(Steps.Phase.HANDING, f.s.steps.phase)
+        // Once put up again it lies over the band: no longer covered.
+        f.runUntil(2f) { f.s.steps.stack != stack }
+        f.covered = false
+        f.still()
+        assertEquals(stack + 1, f.s.steps.stack)
+        assertEquals("no move", moves, f.s.steps.moves)
+        assertEquals(listOf(1), f.seen.subList(from, f.seen.size).distinct())
+        assertEquals(0, f.s.steps.fallbacks)
     }
 
     /**
@@ -702,19 +1127,20 @@ class HolidayLayerRulesTest {
         assertEquals(Poke.TURN, v.poke())
         while (v.elf.pose == Elf.Pose.STAND) f.frame()
         assertEquals("none while he turns", before, f.moves)
-        f.run(0.3f)
+        f.runUntil(1f) { f.moves > before }
+        f.still()
         assertEquals("one as he walks the other way", before + 1, f.moves)
         assertEquals(-1, f.s.steps.lead)
-        f.still()
         val box = HolidayGeometry.thomas(v.elf.x, v.elf.y, 1.5f, 0, g.top)
         assertTrue("the lead ahead of him", f.at.last()!!.left < box.left - 6 - 20)
         // The jump.
         f.run(0.2f)
+        f.still()
         val walked = f.moves
         assertEquals(Poke.JUMP, v.poke())
         f.frame()
-        assertEquals(HolidayLayerRules.Steps.Phase.HANDING, f.s.steps.phase)
-        f.runUntil(1f) { f.s.steps.phase == HolidayLayerRules.Steps.Phase.STILL && v.elf.jumping }
+        assertEquals(Steps.Phase.HANDING, f.s.steps.phase)
+        f.runUntil(1f) { f.s.steps.phase == Steps.Phase.STILL && v.elf.jumping }
         assertEquals("one step into the jump's window", walked + 1, f.moves)
         val jump = f.at.last()!!
         while (v.elf.jumping) {
@@ -722,37 +1148,203 @@ class HolidayLayerRulesTest {
             assertEquals("it stands still while he is up", jump, f.at.last())
             assertTrue("and holds him", f.s.elfTop >= jump.top && f.s.elfBottom <= jump.bottom)
         }
-        f.run(0.3f)
+        f.runUntil(1f) { f.moves > walked + 1 }
         assertEquals("and one as he walks on", walked + 2, f.moves)
     }
 
     /**
-     * Never displaced, never lost: over half a minute of walks, turns, jumps and stands, at both densities, his window is
-     * moved only after a frame in which it drew nothing of him, and draws nothing in the frame it is moved in; it stops
-     * drawing him only after the others have drawn him for a frame, and the others leave him out only after it has drawn
-     * him for a frame. In every frame one or the other draws him.
+     * Measured on a screen that shows each window's frames late, each by a lag of its own (2.5.3): over half a minute of
+     * walks and steps, a turn, a jump, the shovel and his window coming back after it, at both densities, the screen shows
+     * him in exactly one window in every frame: never twice, never in none. His window is moved only while the screen shows
+     * nothing of him in it, draws nothing in the frame it is moved in, and every hand-over was one frame of both.
      */
-    @Test fun aStepNeverShowsHimDisplacedNorLosesHim() {
-        for (density in listOf(1.5f, 3f)) {
+    @Test fun onAScreenThatShowsEachWindowLateHeIsInExactlyOneWindowInEveryFrame() {
+        // Each window's frames late by 1 to 3 at random, from 16 starts; and every one of the others later than his own,
+        // and his own later than they: their first frames come in any order (the review's M1).
+        val lags: List<Pair<String, (Win) -> Int?>> = (1..16).map { "seed $it" to { _: Win -> null } } +
+            ("theirs later" to { w: Win -> if (w == Win.THOMAS) 1 else 3 }) +
+            ("his later" to { w: Win -> if (w == Win.THOMAS) 3 else 1 })
+        for (density in listOf(1.5f, 3f)) for ((i, lag) in lags.withIndex()) {
             val geo = HolidayGeometry.of(Box(0, 0, 2560, 1600), statusBarH = 54, navInsetBottom = 84, density = density)
             val v = visitOnG(density, geo)
             v.runUntil { it.elf.x > 600f * density / 1.5f }
-            val f = Frames(v, geo)
-            for (second in 0 until 30) {
-                if (second % 4 == 1) v.poke()
-                f.run(1f)
+            val f = Frames(v, geo, seed = i + 1, lagOf = lag.second)
+            val run = "$density, ${lag.first}"
+            f.round()
+            assertTrue("$run: it stepped, ${f.moves}", f.moves >= 15)
+            f.exactlyOnce(run)
+            assertEquals(run, 0, f.s.steps.fallbacks)
+            assertTrue("$run: ${f.s.steps.synced} swaps in one frame", f.s.steps.synced >= 2 * f.moves)
+        }
+    }
+
+    /** On the screen he was in exactly one of his window and the others in every frame, and never moved in his own. */
+    private fun Frames.exactlyOnce(run: String) {
+        val shown = shownIn
+        for (i in shown.indices) assertEquals("$run: in frame $i: ${around(i)}", 1, shown[i])
+        for (i in moved.indices) if (moved[i]) {
+            assertFalse("$run: moved in frame $i with him on the screen in it", ownSeen[i])
+            assertFalse("$run: moved in frame $i drawing him", own[i])
+        }
+    }
+
+    /**
+     * His window and the band come up in one frame (the layer shown again with him on the ground, or a visit's first
+     * frames there): each one's first frame comes when the system's does, in any order, and he is swapped to his own only
+     * once both have shown one (the review's M1). Before 2.5.3's fix round the first to show had him asked for, the band
+     * couldn't be in it, and it was the overlap.
+     */
+    @Test fun hisWindowAndTheBandComingUpTogetherHandHimOverOnceBothHaveShown() {
+        for (bandLater in listOf(true, false)) {
+            val v = visitOnG()
+            v.runUntil { it.elf.x > 600f }
+            val f = Frames(v, lagged = false, lagOf = { w -> if ((w == Win.GROUND) == bandLater) 4 else 1 })
+            f.frame()
+            assertEquals("both up in the first frame", setOf(Win.THOMAS, Win.GROUND), f.ups.first())
+            f.still()
+            f.exactlyOnce("band later: $bandLater")
+            assertEquals(0, f.s.steps.fallbacks)
+            assertEquals(1, f.s.steps.synced)
+        }
+    }
+
+    /**
+     * A click's jump near a side's foot on bare ground (the review's M1): the band comes for the step and takes him; while
+     * his window is moved to the jump's he rises over the band into the side's window, which comes up for him then; he is
+     * swapped back only once that one has shown a frame too, whichever of them is slower.
+     */
+    @Test fun aJumpIntoASidesWindowWaitsForItsFirstFrame() {
+        for (sideLag in listOf(4, 1)) {
+            val v = visitOnG()
+            v.runUntil { it.pokeable }
+            val f = Frames(v, lagged = false, lagOf = { w -> if (w == Win.LEFT) sideLag else 1 })
+            f.still()
+            assertEquals(Poke.TURN, v.poke())
+            f.frame()
+            assertEquals(Poke.JUMP, v.poke())
+            val from = f.ups.size
+            f.runUntil(2f) { !v.elf.jumping }
+            f.still()
+            assertTrue("he rose into the left side's window: ${f.steps.drop(from)}", f.ups.drop(from).any { Win.LEFT in it })
+            f.exactlyOnce("side's lag $sideLag")
+            assertEquals(0, f.s.steps.fallbacks)
+        }
+    }
+
+    /**
+     * A swap the layer can't make in the frame it is asked for (the review's M1: a window he steps into in that very frame,
+     * or one whose first frame isn't on the screen yet) is asked for again in a later frame, and only half a second into
+     * the hand-over is it the overlap; nothing changes hands meanwhile. Moved away from him meanwhile, it steps on first.
+     */
+    @Test fun aSwapTheLayerCantMakeYetIsAskedAgainAndOnlyLateTheOverlap() {
+        val st = Steps()
+        val f = Steps.Facts().apply { ownShown = true; othersShown = true }
+        st.at(100, 200, 1)
+        st.frame(f)
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OWN, st.swap)
+        st.notYet()
+        assertEquals("nothing changed hands", Steps.Hold.OTHERS, st.hold)
+        assertEquals(Steps.Phase.BACK, st.phase)
+        st.frame(f)
+        assertEquals("asked again", Steps.Swap.TO_OWN, st.swap)
+        st.notYet()
+        f.othersShown = false
+        st.frame(f)
+        assertEquals("not while one he is in hasn't shown a frame", Steps.Swap.NONE, st.swap)
+        f.othersShown = true
+        st.frame(f)
+        st.committed(st.swapped(true))
+        st.frame(f)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        assertEquals(0, st.fallbacks)
+        // Handing him to the others: the same.
+        st.at(151, 251, 1)
+        st.frame(f)
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OTHERS, st.swap)
+        st.notYet()
+        assertEquals(Steps.Hold.OWN, st.hold)
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OTHERS, st.swap)
+        st.committed(st.swapped(true))
+        st.frame(f)
+        assertEquals(Steps.Phase.MOVING, st.phase)
+        // Back, not made yet, and he walks out of it meanwhile: it steps on, empty, and is shown there first.
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OWN, st.swap)
+        st.notYet()
+        val moves = st.moves
+        st.at(260, 360, 1)
+        st.frame(f)
+        assertEquals(Steps.Phase.MOVING, st.phase)
+        assertEquals(moves + 1, st.moves)
+        assertEquals(Steps.Hold.OTHERS, st.hold)
+        // Never made: half a second into the hand-over, the overlap.
+        st.frame(f)
+        assertEquals(Steps.Swap.TO_OWN, st.swap)
+        st.notYet()
+        repeat(3) {
+            st.frame(f)
+            st.notYet()
+        }
+        assertEquals(0, st.fallbacks)
+        f.now += Steps.WAIT_MS
+        st.frame(f)
+        assertEquals(Steps.Swap.NONE, st.swap)
+        assertEquals(Steps.Hold.BOTH, st.hold)
+        assertEquals(1, st.fallbacks)
+        st.frame(f)
+        assertEquals(Steps.Phase.STILL, st.phase)
+        assertEquals(Steps.Hold.OWN, st.hold)
+    }
+
+    /**
+     * His window is put up again on top only for a window added after it that lies over it (the review's L3): the lights
+     * under the bar and a side far from him leave it be, since putting it up again is a step and a new window list for
+     * every accessibility service. One not up, or added before it, doesn't count either.
+     */
+    @Test fun onlyAWindowOverHisPutsHisUpAgain() {
+        val onGround = Box(1170, g.groundY - 80, 1290, g.groundY + 10)
+        val all = Win.entries.filterTo(HashSet()) { it != Win.THOMAS }
+        assertTrue("the band lies over it", HolidayLayerRules.covered(onGround, setOf(Win.GROUND), all, g))
+        assertFalse("the lights don't", HolidayLayerRules.covered(onGround, setOf(Win.LIGHTS), all, g))
+        assertFalse("nor the sides", HolidayLayerRules.covered(onGround, setOf(Win.LEFT, Win.RIGHT), all, g))
+        assertFalse("the band not up", HolidayLayerRules.covered(onGround, setOf(Win.GROUND), all - Win.GROUND, g))
+        assertFalse("the band added before it", HolidayLayerRules.covered(onGround, setOf(Win.LEFT), all, g))
+        // In a jump at the left side's foot, the left side lies over it.
+        val jumping = Box(0, g.ground.top - 40, 120, g.groundY + 10)
+        assertTrue(HolidayLayerRules.covered(jumping, setOf(Win.LEFT), all, g))
+        assertFalse(HolidayLayerRules.covered(jumping, setOf(Win.RIGHT), all, g))
+        // The sides under the lights while they are up.
+        val high = Box(100, g.lights.top, 200, g.lights.bottom)
+        assertTrue(HolidayLayerRules.covered(high, setOf(Win.LEFT), setOf(Win.LEFT), g))
+        assertFalse(HolidayLayerRules.covered(high, setOf(Win.LEFT), setOf(Win.LEFT, Win.LIGHTS), g))
+    }
+
+    /**
+     * Where no swap in one frame can be had, the overlap (2.5.3: Android won't have a window in it; nothing is heard of a
+     * frame on the screen; or of the swap's commit), on a screen that shows every window's frames as late as the others:
+     * he is in both for a frame or two at each hand-over (as in 2.5.2), never in none, and his window still steps after
+     * him, through a turn, a jump and the shovel, and comes back after it.
+     */
+    @Test fun withoutASwapInOneFrameHeIsNeverLostAndNothingWaitsForEver() {
+        for (way in listOf("refused", "never committed", "nothing heard")) {
+            val v = visitOnG()
+            v.runUntil { it.elf.x > 600f }
+            val f = when (way) {
+                "refused" -> Frames(v, adds = false, lagged = false)
+                "never committed" -> Frames(v, commits = false, lagged = false)
+                else -> Frames(v, heard = false, commits = false, lagged = false)
             }
-            assertTrue("it stepped: ${f.moves}", f.moves >= 15)
-            for (i in 1 until f.own.size) {
-                if (f.at[i] == null) continue
-                assertTrue("someone draws him in frame $i", f.own[i] || f.others[i])
-                if (f.moved[i]) {
-                    assertFalse("moved in frame $i after a frame with him in it", f.own[i - 1])
-                    assertFalse("moved in frame $i drawing him", f.own[i])
-                }
-                if (f.own[i - 1] && !f.own[i]) assertTrue("handed over in frame $i", f.others[i - 1] && f.others[i])
-                if (f.others[i - 1] && !f.others[i]) assertTrue("handed back in frame $i", f.own[i - 1] && f.own[i])
-            }
+            f.round()
+            assertTrue("$way: it stepped, ${f.moves}", f.moves >= 8)
+            val shown = f.shownIn
+            for (i in shown.indices) assertTrue("$way: in frame $i: ${f.around(i)}", shown[i] >= 1)
+            // What 2.5.2 showed at every step: him in both, darker and doubled, for a frame or two.
+            assertTrue("$way: doubled", shown.count { it == 2 } >= f.moves)
+            assertTrue("$way: ${f.s.steps.fallbacks}", f.s.steps.fallbacks >= 2 * f.moves)
+            assertEquals(way, 0, f.s.steps.synced)
         }
     }
 
@@ -778,8 +1370,7 @@ class HolidayLayerRulesTest {
                 confetti = bits and 32 != 0
                 if (bits and 64 != 0) actor(2400, 600, 2500, 700)
                 if (bits and 128 != 0) actor(1200, g.groundY - 90, 1260, g.groundY)
-            }.thomasFrom(who)
-            s.ownShown = shown
+            }.let { if (shown) it.stillFrom(who) else it.thomasFrom(who) }
             val b = boxes(s)
             val untouchable = b.filterKeys { !it.touchable }.entries.toList()
             for (i in untouchable.indices) for (j in i + 1 until untouchable.size) {
@@ -796,31 +1387,31 @@ class HolidayLayerRulesTest {
     }
 
     /**
-     * Off the ground (up a side, into the sleigh), Thomas leaves his own window for the ones he overlaps; a window just
-     * added shows nothing yet, so his own stays, drawing him, until the one that has him now has drawn.
+     * The windows he is in are ready to take him in one frame once each that is up has shown a frame of its own (2.5.3):
+     * a window just put up shows its first frame when the system does, and he would be in none meanwhile. A window he is
+     * not in, or one not up, doesn't count.
      */
-    @Test fun hisOwnWindowLingersUntilTheNextHasDrawn() {
+    @Test fun theOthersAreReadyOnceEachHasShownAFrameOfItsOwn() {
         val v = visitOnG()
         v.runUntil { it.elf.lift > 0f }
         val s = scene().thomasFrom(v)
         assertFalse(s.own)
         val now = up(s)
         assertEquals(setOf(Win.GROUND), now)
-        assertTrue("the band has not drawn yet", HolidayLayerRules.lingers(s, g, now, drawn = emptySet()))
-        assertFalse("it has", HolidayLayerRules.lingers(s, g, now, drawn = setOf(Win.GROUND)))
-        // On the ground, or gone, nothing lingers.
-        val on = visitOnG().apply { runUntil { it.elf.x > 600f } }
-        val ground = scene().thomasFrom(on)
-        assertFalse(HolidayLayerRules.lingers(ground, g, up(ground), drawn = emptySet()))
+        assertFalse("the band has shown nothing yet", HolidayLayerRules.ready(s, g, now, shown = emptySet()))
+        assertTrue("it has", HolidayLayerRules.ready(s, g, now, shown = setOf(Win.GROUND)))
+        assertTrue("the right side, not up, doesn't count", HolidayLayerRules.ready(s, g, now + Win.LIGHTS, shown = setOf(Win.GROUND)))
+        // Nobody: nothing to wait for.
         val none = scene().thomasFrom(null)
-        assertFalse(HolidayLayerRules.lingers(none, g, up(none), drawn = emptySet()))
+        assertTrue(HolidayLayerRules.ready(none, g, up(none), shown = emptySet()))
     }
 
     /**
-     * Handed back from his own window to the ones he is in (the review's M2), he lingers in his own until each of those has
-     * drawn a frame since: one that drew before the hand-back drew him not yet, and would leave him out for a frame.
+     * Handed from his own window to the ones he is in by the overlap (2.5.2's, the review's M2), his own lets him go only
+     * once each of those has drawn a frame since: one that drew before the hand-back drew him not yet, and would leave him
+     * out for a frame.
      */
-    @Test fun hisOwnWindowWaitsForAFrameDrawnSinceTheHandBack() {
+    @Test fun theOverlapWaitsForAFrameDrawnSinceTheHandBack() {
         val h = HolidayLayerRules.HandBack()
         val frames = IntArray(Win.entries.size)
         frames[Win.RIGHT.ordinal] = 40
@@ -831,14 +1422,14 @@ class HolidayLayerRulesTest {
         h.added(Win.LEFT)
         assertFalse("a window just put up has drawn nothing", h.drawnSince(Win.LEFT, 0))
         assertTrue(h.drawnSince(Win.LEFT, 1))
-        // With lingers: off the ground into the band that has drawn since the morning, his own stays for that frame.
+        // Off the ground into the band that has drawn since the morning: not handed until it has drawn once more.
         val v = visitOnG()
         v.runUntil { it.elf.lift > 0f }
         val s = scene().thomasFrom(v)
         val now = up(s)
         fun since(f: IntArray) = Win.entries.filterTo(HashSet()) { h.drawnSince(it, f[it.ordinal]) }
-        assertTrue(HolidayLayerRules.lingers(s, g, now, since(frames)))
+        assertFalse(HolidayLayerRules.handed(s, g, now, since(frames)))
         frames[Win.GROUND.ordinal]++
-        assertFalse(HolidayLayerRules.lingers(s, g, now, since(frames)))
+        assertTrue(HolidayLayerRules.handed(s, g, now, since(frames)))
     }
 }
